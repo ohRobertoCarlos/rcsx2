@@ -1,0 +1,60 @@
+From 7812a0ae26dc4b295c51b18acc898ecfd269242e Mon Sep 17 00:00:00 2001
+From: Roberto Carlos <robertocarlosdeveloper@gmail.com>
+Date: Sun, 29 Nov 2026 09:55:42 -0300
+Subject: [PATCH 10/19] vtlb: preserve_most on the memory dispatchers for the
+ ARM64 recompilers
+
+ARMSX2's ARM64 EE recompiler keeps guest values pinned in caller-saved
+host registers (x12/x13) across the vtlb slow paths and does not spill
+them, relying on vtlb_memRead/Write being preserve_most (x9-x15
+preserved). Upstream's dispatchers used the plain AAPCS, so every MMIO
+access from JIT code corrupted the pinned EE registers and the BIOS
+looped without loading the ELF (found by on-device bisection: only the
+loadstore group failed). Same declaration and #error guard as ARMSX2.
+
+Needs proper testing on devices.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ pcsx2/vtlb.h | 22 ++++++++++++++++++----
+ 1 file changed, 18 insertions(+), 4 deletions(-)
+
+diff --git a/pcsx2/vtlb.h b/pcsx2/vtlb.h
+index d96bf26a..c14a9ec7 100644
+--- a/pcsx2/vtlb.h
++++ b/pcsx2/vtlb.h
+@@ -85,13 +85,27 @@ extern bool vtlb_IsFaultingPC(u32 guest_pc);
+ 
+ //Memory functions
+ 
++// ARM64 recompilers (ported from ARMSX2) keep guest values live in caller-saved host registers
++// across the vtlb slow paths and do not spill them around these calls: the dispatchers must use
++// preserve_most (x9-x15 preserved). Without it, every MMIO access from JIT code silently corrupts
++// the pinned EE registers. Callee-side cost only on the MMIO path; C++ callers are unaffected.
++#ifdef ARCH_ARM64
++#if defined(__has_attribute) && __has_attribute(preserve_most)
++#define VTLB_PRESERVE_MOST __attribute__((preserve_most))
++#else
++#error "ARCH_ARM64 requires a compiler with __attribute__((preserve_most)) - build with clang"
++#endif
++#else
++#define VTLB_PRESERVE_MOST
++#endif
++
+ template< typename DataType >
+-extern DataType vtlb_memRead(u32 mem);
+-extern RETURNS_R128 vtlb_memRead128(u32 mem);
++extern DataType VTLB_PRESERVE_MOST vtlb_memRead(u32 mem);
++extern RETURNS_R128 VTLB_PRESERVE_MOST vtlb_memRead128(u32 mem);
+ 
+ template< typename DataType >
+-extern void vtlb_memWrite(u32 mem, DataType value);
+-extern void TAKES_R128 vtlb_memWrite128(u32 mem, r128 value);
++extern void VTLB_PRESERVE_MOST vtlb_memWrite(u32 mem, DataType value);
++extern void TAKES_R128 VTLB_PRESERVE_MOST vtlb_memWrite128(u32 mem, r128 value);
+ 
+ // "Safe" variants of vtlb, designed for external tools.
+ // These routines only access the various RAM, and will not call handlers
+-- 
+2.55.0
+

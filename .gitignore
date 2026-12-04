@@ -1,0 +1,36 @@
+.gradle/
+.idea/
+.kotlin/
+build/
+app/.cxx/
+local.properties
+*.iml
+*.apk
+*.aab
+captures/
+# Nunca versionar BIOS, jogos ou saves pessoais
+*.ps2
+*.embst
+*.p2s
+*.iso
+*.chd
+*.cso
+bios/
+
+# Logs de teste (adb logcat etc.)
+*.log
+
+# Saídas do build Android do core
+build-android/
+deps-android/
+app/src/main/jniLibs/
+
+# BIOS e jogos de teste locais: nunca versionar
+jogos-teste/
+
+# Chave de assinatura do release: nunca versionar (faça backup fora do repositório)
+keystore.properties
+signing/
+*.jks
+*.keystore
+

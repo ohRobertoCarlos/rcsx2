@@ -1,0 +1,113 @@
+From cb2fdb5e01ccf1590889d47a617a6fedd59f8c76 Mon Sep 17 00:00:00 2001
+From: Roberto Carlos <robertocarlosdeveloper@gmail.com>
+Date: Tue, 1 Dec 2026 18:12:12 -0300
+Subject: [PATCH 19/19] Rename the frontend in comments and the harness hook
+ macro (EmberSX -> RCSX2)
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ pcsx2/EeFpuModel.cpp         |  2 +-
+ pcsx2/VuEfuModel.cpp         |  2 +-
+ pcsx2/arm64/ARMSX2-PORT.md   |  2 +-
+ pcsx2/arm64/iR5900-arm64.cpp | 16 ++++++++--------
+ 4 files changed, 11 insertions(+), 11 deletions(-)
+
+diff --git a/pcsx2/EeFpuModel.cpp b/pcsx2/EeFpuModel.cpp
+index d56b891f..45fbf86c 100644
+--- a/pcsx2/EeFpuModel.cpp
++++ b/pcsx2/EeFpuModel.cpp
+@@ -4,7 +4,7 @@
+ // The EE FPU's arithmetic in bits (EeFpuModel.h), which the ARM64 microVU calls for DIV/SQRT/RSQRT,
+ // the EFU and the multiplier's one-ULP deficit.
+ //
+-// EmberSX port: extracted from ARMSX2's FPU.cpp (GPL-3.0), where it lives inside the FPU
++// RCSX2 port: extracted from ARMSX2's FPU.cpp (GPL-3.0), where it lives inside the FPU
+ // interpreter (namespace R5900::Interpreter::OpcodeImpl::COP1). Only the numeric part is taken
+ // here, in its own namespace; the upstream FPU interpreter is left unchanged. The long comments
+ // with the console evidence for each part of the model are in ARMSX2's FPU.cpp.
+diff --git a/pcsx2/VuEfuModel.cpp b/pcsx2/VuEfuModel.cpp
+index 9308e883..fc4b78b1 100644
+--- a/pcsx2/VuEfuModel.cpp
++++ b/pcsx2/VuEfuModel.cpp
+@@ -4,7 +4,7 @@
+ // The VU EFU in bits (VuEfuModel.h) and the multiplier's out-of-line deficit band (VuMulBand.h),
+ // which the ARM64 microVU calls.
+ //
+-// EmberSX port: extracted from ARMSX2's VUops.cpp (GPL-3.0), where it sits beside the VU
++// RCSX2 port: extracted from ARMSX2's VUops.cpp (GPL-3.0), where it sits beside the VU
+ // interpreter; the upstream VU interpreter is left unchanged.
+ // Needs proper testing against the interpreter (differential harness).
+ 
+diff --git a/pcsx2/arm64/ARMSX2-PORT.md b/pcsx2/arm64/ARMSX2-PORT.md
+index 1abc7ccf..5ddf9c84 100644
+--- a/pcsx2/arm64/ARMSX2-PORT.md
++++ b/pcsx2/arm64/ARMSX2-PORT.md
+@@ -45,5 +45,5 @@ EE recompiler (second step):
+ - Implicit contract: `EeCop2RecState cop2Rec` inside `cpuRegistersPack` (between the call-ret ring and
+   `byteRamp`), reached from emitted code as `[RSTATE, #imm]`.
+ - `iFPU-fallback-arm64.cpp` keeps only the FPU stub: COP1 stays on upstream's interpreter.
+-- `recEeExecuteBlock` (harness entry) also built on Android (`EMBERSX_EE_HARNESS_HOOK`): one bool test
++- `recEeExecuteBlock` (harness entry) also built on Android (`RCSX2_EE_HARNESS_HOOK`): one bool test
+   in recEventTest. Used by the differential harness (tests/arm64 in the app repo).
+diff --git a/pcsx2/arm64/iR5900-arm64.cpp b/pcsx2/arm64/iR5900-arm64.cpp
+index 4108e0e5..d4295228 100644
+--- a/pcsx2/arm64/iR5900-arm64.cpp
++++ b/pcsx2/arm64/iR5900-arm64.cpp
+@@ -238,14 +238,14 @@ static bool eeRecNeedsReset = false;
+ // reordered or hoisted, leaving the EE spinning through a pause the user already asked for.
+ static std::atomic<bool> eeRecExitRequested{false};
+ 
+-// EmberSX: the harness entry (recEeExecuteBlock) is also built on Android, so the differential
++// RCSX2: the harness entry (recEeExecuteBlock) is also built on Android, so the differential
+ // harness (tests/arm64) runs against the production library. Its only cost on the live path is one
+ // bool test in recEventTest.
+-#if defined(__ANDROID__) && !defined(EMBERSX_EE_HARNESS_HOOK)
+-#define EMBERSX_EE_HARNESS_HOOK 1
++#if defined(__ANDROID__) && !defined(RCSX2_EE_HARNESS_HOOK)
++#define RCSX2_EE_HARNESS_HOOK 1
+ #endif
+ 
+-#if defined(PCSX2_RECOMPILER_TESTS) || defined(EMBERSX_EE_HARNESS_HOOK)
++#if defined(PCSX2_RECOMPILER_TESTS) || defined(RCSX2_EE_HARNESS_HOOK)
+ // Harness-entry state. Set by recEeExecuteBlock before entering the JIT,
+ // observed by recEventTest at every iBranchTest event-due fall-out.
+ // Production execution (recExecute) leaves g_eeHarnessActive false; the
+@@ -274,7 +274,7 @@ static void recRecompile(const u32 startpc);
+ static void recResetRaw();
+ [[noreturn]] static void recExitExecution();
+ static void recSafeExitExecution();
+-#if defined(PCSX2_RECOMPILER_TESTS) || defined(EMBERSX_EE_HARNESS_HOOK)
++#if defined(PCSX2_RECOMPILER_TESTS) || defined(RCSX2_EE_HARNESS_HOOK)
+ static bool harnessShouldExit();
+ #endif
+ // recError's codes. RecErrorExit passes w0-w2 through as its arguments.
+@@ -391,7 +391,7 @@ static void recEventTest()
+ 		recExitExecution();
+ 	}
+ 
+-#if defined(PCSX2_RECOMPILER_TESTS) || defined(EMBERSX_EE_HARNESS_HOOK)
++#if defined(PCSX2_RECOMPILER_TESTS) || defined(RCSX2_EE_HARNESS_HOOK)
+ 	if (g_eeHarnessActive)
+ 	{
+ #ifdef PCSX2_RECOMPILER_TESTS
+@@ -424,7 +424,7 @@ static const void* RecEventTestFor(IopThreadMode mode)
+ 	}
+ }
+ 
+-#if defined(PCSX2_RECOMPILER_TESTS) || defined(EMBERSX_EE_HARNESS_HOOK)
++#if defined(PCSX2_RECOMPILER_TESTS) || defined(RCSX2_EE_HARNESS_HOOK)
+ // Harness-exit predicate. Returns true when running under recEeExecuteBlock
+ // AND either the parking PC has been reached or the cycle budget has been
+ // exhausted. Test-only — release builds drop the call site entirely.
+@@ -4584,7 +4584,7 @@ static void recExecute()
+ 	eeCpuExecuting = false;
+ }
+ 
+-#if defined(PCSX2_RECOMPILER_TESTS) || defined(EMBERSX_EE_HARNESS_HOOK)
++#if defined(PCSX2_RECOMPILER_TESTS) || defined(RCSX2_EE_HARNESS_HOOK)
+ // Harness entry. Not part of R5900cpu; called directly by EeRecTestHarness
+ // for a bounded number of guest cycles ending at park_pc. Forces
+ // nextEventCycle = cpuRegs.cycle so iBranchTest at every block tail routes
+-- 
+2.55.0
+

@@ -1,0 +1,129 @@
+From c7e25fc39f764c3be48af8bd0ececb2130185d6b Mon Sep 17 00:00:00 2001
+From: Roberto Carlos <robertocarlosdeveloper@gmail.com>
+Date: Sun, 29 Nov 2026 01:36:03 -0300
+Subject: [PATCH 05/19] Vulkan: Android surface support
+
+- WindowInfo::Type::Android (window_handle = ANativeWindow*).
+- VK_USE_PLATFORM_ANDROID_KHR on Android, vkCreateAndroidSurfaceKHR
+  entry point and surface creation, require VK_KHR_android_surface.
+- Treat VK_SUBOPTIMAL_KHR from acquire as success on Android: it is
+  reported on every frame while the display is rotated relative to the
+  swapchain (IDENTITY transform, compositor rotates), so the swapchain
+  was being recreated every frame.
+
+Needs proper testing on devices.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ common/WindowInfo.h                         |  3 ++-
+ pcsx2/GS/Renderers/Vulkan/GSDeviceVK.cpp    | 11 +++++++++++
+ pcsx2/GS/Renderers/Vulkan/VKEntryPoints.inl |  4 ++++
+ pcsx2/GS/Renderers/Vulkan/VKLoader.h        |  4 ++++
+ pcsx2/GS/Renderers/Vulkan/VKSwapChain.cpp   | 18 ++++++++++++++++++
+ 5 files changed, 39 insertions(+), 1 deletion(-)
+
+diff --git a/common/WindowInfo.h b/common/WindowInfo.h
+index 4ccad5a4..e97e6c44 100644
+--- a/common/WindowInfo.h
++++ b/common/WindowInfo.h
+@@ -15,7 +15,8 @@ struct WindowInfo
+ 		Win32,
+ 		X11,
+ 		Wayland,
+-		MacOS
++		MacOS,
++		Android, // window_handle = ANativeWindow*
+ 	};
+ 
+ 	/// The type of the surface. Surfaceless indicates it will not be displayed on screen at all.
+diff --git a/pcsx2/GS/Renderers/Vulkan/GSDeviceVK.cpp b/pcsx2/GS/Renderers/Vulkan/GSDeviceVK.cpp
+index 5d2f99fa..aa1812d4 100644
+--- a/pcsx2/GS/Renderers/Vulkan/GSDeviceVK.cpp
++++ b/pcsx2/GS/Renderers/Vulkan/GSDeviceVK.cpp
+@@ -260,6 +260,10 @@ bool GSDeviceVK::SelectInstanceExtensions(ExtensionList* extension_list, const W
+ 	if (wi.type == WindowInfo::Type::MacOS && !SupportsExtension(VK_EXT_METAL_SURFACE_EXTENSION_NAME, true))
+ 		return false;
+ #endif
++#if defined(VK_USE_PLATFORM_ANDROID_KHR)
++	if (wi.type == WindowInfo::Type::Android && !SupportsExtension(VK_KHR_ANDROID_SURFACE_EXTENSION_NAME, true))
++		return false;
++#endif
+ 
+ 	// VK_EXT_debug_utils
+ 	if (enable_debug_utils && !SupportsExtension(VK_EXT_DEBUG_UTILS_EXTENSION_NAME, false))
+@@ -2551,6 +2555,13 @@ GSDevice::PresentResult GSDeviceVK::BeginPresent(bool frame_skip)
+ 	}
+ 
+ 	VkResult res = m_resize_requested ? VK_ERROR_OUT_OF_DATE_KHR : m_swap_chain->AcquireNextImage();
++#ifdef __ANDROID__
++	// Android reports SUBOPTIMAL on every acquire while the display is rotated relative to the
++	// swapchain (we keep the IDENTITY transform and let the compositor rotate). Recreating the
++	// swapchain does not change that, so it would be recreated every frame.
++	if (res == VK_SUBOPTIMAL_KHR)
++		res = VK_SUCCESS;
++#endif
+ 	if (res != VK_SUCCESS)
+ 	{
+ 		m_swap_chain->ReleaseCurrentImage();
+diff --git a/pcsx2/GS/Renderers/Vulkan/VKEntryPoints.inl b/pcsx2/GS/Renderers/Vulkan/VKEntryPoints.inl
+index 98adfd15..838c8296 100644
+--- a/pcsx2/GS/Renderers/Vulkan/VKEntryPoints.inl
++++ b/pcsx2/GS/Renderers/Vulkan/VKEntryPoints.inl
+@@ -56,6 +56,10 @@ VULKAN_INSTANCE_ENTRY_POINT(vkCreateWaylandSurfaceKHR, false)
+ VULKAN_INSTANCE_ENTRY_POINT(vkCreateMetalSurfaceEXT, false)
+ #endif
+ 
++#if defined(VK_USE_PLATFORM_ANDROID_KHR)
++VULKAN_INSTANCE_ENTRY_POINT(vkCreateAndroidSurfaceKHR, false)
++#endif
++
+ // VK_EXT_debug_utils
+ VULKAN_INSTANCE_ENTRY_POINT(vkCmdBeginDebugUtilsLabelEXT, false)
+ VULKAN_INSTANCE_ENTRY_POINT(vkCmdEndDebugUtilsLabelEXT, false)
+diff --git a/pcsx2/GS/Renderers/Vulkan/VKLoader.h b/pcsx2/GS/Renderers/Vulkan/VKLoader.h
+index 65c11f8f..75d0055f 100644
+--- a/pcsx2/GS/Renderers/Vulkan/VKLoader.h
++++ b/pcsx2/GS/Renderers/Vulkan/VKLoader.h
+@@ -26,6 +26,10 @@ class Error;
+ #define VK_USE_PLATFORM_METAL_EXT
+ #endif
+ 
++#if defined(__ANDROID__)
++#define VK_USE_PLATFORM_ANDROID_KHR
++#endif
++
+ #include "vulkan/vulkan.h"
+ 
+ #if defined(X11_API)
+diff --git a/pcsx2/GS/Renderers/Vulkan/VKSwapChain.cpp b/pcsx2/GS/Renderers/Vulkan/VKSwapChain.cpp
+index 4de995d7..ac149153 100644
+--- a/pcsx2/GS/Renderers/Vulkan/VKSwapChain.cpp
++++ b/pcsx2/GS/Renderers/Vulkan/VKSwapChain.cpp
+@@ -124,6 +124,24 @@ VkSurfaceKHR VKSwapChain::CreateVulkanSurface(VkInstance instance, VkPhysicalDev
+ 	}
+ #endif
+ 
++#if defined(VK_USE_PLATFORM_ANDROID_KHR)
++	if (wi->type == WindowInfo::Type::Android)
++	{
++		VkAndroidSurfaceCreateInfoKHR surface_create_info = {VK_STRUCTURE_TYPE_ANDROID_SURFACE_CREATE_INFO_KHR, nullptr,
++			0, static_cast<ANativeWindow*>(wi->window_handle)};
++
++		VkSurfaceKHR surface;
++		VkResult res = vkCreateAndroidSurfaceKHR(instance, &surface_create_info, nullptr, &surface);
++		if (res != VK_SUCCESS)
++		{
++			LOG_VULKAN_ERROR(res, "vkCreateAndroidSurfaceKHR failed: ");
++			return VK_NULL_HANDLE;
++		}
++
++		return surface;
++	}
++#endif
++
+ 	return VK_NULL_HANDLE;
+ }
+ 
+-- 
+2.55.0
+

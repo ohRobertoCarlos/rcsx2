@@ -1,0 +1,248 @@
+From 1cc3d606cdee1bddf980762bbda61e658464d5b3 Mon Sep 17 00:00:00 2001
+From: Roberto Carlos <robertocarlosdeveloper@gmail.com>
+Date: Sat, 28 Nov 2026 23:57:38 -0300
+Subject: [PATCH 01/19] Android: build the core with the NDK (arm64-v8a)
+
+- CMake: recognise Android in detect_operating_system(); skip
+  Fontconfig/X11/Wayland/DBus on Android; only FFmpeg headers are
+  needed there (libraries are loaded at runtime); optional
+  PCSX2_EXTERNAL_FRONTEND_DIR hook for an out-of-tree frontend.
+- common: no DBus/X11 on Android (screensaver inhibit and mouse
+  tracking are no-ops); ASharedMemory instead of shm_open.
+- GS: ASharedMemory instead of shm_open for the wrapped GS memory.
+
+Needs proper testing on devices.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ CMakeLists.txt              |  5 +++++
+ cmake/Pcsx2Utils.cmake      |  2 ++
+ cmake/SearchForStuff.cmake  |  9 +++++++--
+ common/CMakeLists.txt       | 14 ++++++++------
+ common/Linux/LnxHostSys.cpp | 15 +++++++++++++++
+ common/Linux/LnxMisc.cpp    | 26 ++++++++++++++++++++++++++
+ pcsx2/GS/GS.cpp             | 14 ++++++++++++++
+ 7 files changed, 77 insertions(+), 8 deletions(-)
+
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index b0c39459..26a26e4d 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -57,6 +57,11 @@ if (WIN32)
+ 	add_subdirectory(updater)
+ endif()
+ 
++# Out-of-tree frontend (e.g. the Android app), built against the core targets.
++if(PCSX2_EXTERNAL_FRONTEND_DIR)
++	add_subdirectory(${PCSX2_EXTERNAL_FRONTEND_DIR} external-frontend)
++endif()
++
+ # tests
+ if(ENABLE_TESTS)
+ 	add_subdirectory(3rdparty/googletest)
+diff --git a/cmake/Pcsx2Utils.cmake b/cmake/Pcsx2Utils.cmake
+index dfbb96e9..2dbd710b 100644
+--- a/cmake/Pcsx2Utils.cmake
++++ b/cmake/Pcsx2Utils.cmake
+@@ -17,6 +17,8 @@ function(detect_operating_system)
+ 		message(STATUS "Building for Linux.")
+ 	elseif(BSD)
+ 		message(STATUS "Building for *BSD.")
++	elseif(ANDROID)
++		message(STATUS "Building for Android.")
+ 	else()
+ 		message(FATAL_ERROR "Unsupported platform.")
+ 	endif()
+diff --git a/cmake/SearchForStuff.cmake b/cmake/SearchForStuff.cmake
+index 799c8dd1..07bcc8ba 100644
+--- a/cmake/SearchForStuff.cmake
++++ b/cmake/SearchForStuff.cmake
+@@ -22,7 +22,12 @@ find_package(Freetype 2.10 REQUIRED) # 2.10 is the first with COLRv0 support, wh
+ find_package(plutovg 1.1.0 REQUIRED)
+ find_package(plutosvg 0.0.7 REQUIRED)
+ find_package(ryml REQUIRED)
+-find_package(FFMPEG 7.1 COMPONENTS avcodec avformat avutil swresample swscale REQUIRED)
++if(ANDROID AND NOT USE_LINKED_FFMPEG)
++	# Android: only the headers are needed, the libraries are loaded at runtime.
++	find_path(FFMPEG_INCLUDE_DIRS libavcodec/avcodec.h REQUIRED)
++else()
++	find_package(FFMPEG 7.1 COMPONENTS avcodec avformat avutil swresample swscale REQUIRED)
++endif()
+ if (WIN32)
+ 	find_package(DirectX-Headers 1.620.1 REQUIRED)
+ endif()
+@@ -45,7 +50,7 @@ else()
+ 	## Use CheckLib package to find module
+ 	include(CheckLib)
+ 
+-	if(UNIX AND NOT APPLE)
++	if(UNIX AND NOT APPLE AND NOT ANDROID)
+ 		find_package(Fontconfig REQUIRED)
+ 		if(LINUX)
+ 			check_lib(LIBUDEV libudev libudev.h)
+diff --git a/common/CMakeLists.txt b/common/CMakeLists.txt
+index 7d3dd44c..39eab825 100644
+--- a/common/CMakeLists.txt
++++ b/common/CMakeLists.txt
+@@ -178,12 +178,14 @@ else()
+ 	target_include_directories(common PRIVATE
+ 		${DBUS_INCLUDE_DIRS}
+ 	)
+-	target_link_libraries(common PRIVATE
+-		${DBUS_LINK_LIBRARIES}
+-		X11::X11
+-		X11::Xrandr
+-		X11::Xi
+-	)
++	if(NOT ANDROID)
++		target_link_libraries(common PRIVATE
++			${DBUS_LINK_LIBRARIES}
++			X11::X11
++			X11::Xrandr
++			X11::Xi
++		)
++	endif()
+ 	if(USE_BACKTRACE)
+ 		target_compile_definitions(common PRIVATE "HAS_LIBBACKTRACE=1")
+ 		target_link_libraries(common PRIVATE libbacktrace::libbacktrace)
+diff --git a/common/Linux/LnxHostSys.cpp b/common/Linux/LnxHostSys.cpp
+index 523e6eaa..f0d6a027 100644
+--- a/common/Linux/LnxHostSys.cpp
++++ b/common/Linux/LnxHostSys.cpp
+@@ -15,6 +15,10 @@
+ #include <mutex>
+ #include <sys/mman.h>
+ #include <unistd.h>
++
++#ifdef __ANDROID__
++#include <android/sharedmem.h>
++#endif
+ #ifndef __APPLE__
+ #include <ucontext.h>
+ #endif
+@@ -63,6 +67,16 @@ std::string HostSys::GetFileMappingName(const char* prefix)
+ 
+ void* HostSys::CreateSharedMemory(const char* name, size_t size)
+ {
++#ifdef __ANDROID__
++	// Bionic has no shm_open(); ASharedMemory (API 26+) gives an anonymous, already sized fd.
++	const int fd = ASharedMemory_create(name, size);
++	if (fd < 0)
++	{
++		std::fprintf(stderr, "ASharedMemory_create(%zu) failed: %d\n", size, errno);
++		return nullptr;
++	}
++	return reinterpret_cast<void*>(static_cast<intptr_t>(fd));
++#else
+ 	const int fd = shm_open(name, O_CREAT | O_EXCL | O_RDWR, 0600);
+ 	if (fd < 0)
+ 	{
+@@ -81,6 +95,7 @@ void* HostSys::CreateSharedMemory(const char* name, size_t size)
+ 	}
+ 
+ 	return reinterpret_cast<void*>(static_cast<intptr_t>(fd));
++#endif
+ }
+ 
+ void HostSys::DestroySharedMemory(void* ptr)
+diff --git a/common/Linux/LnxMisc.cpp b/common/Linux/LnxMisc.cpp
+index 84901fe2..00aa250c 100644
+--- a/common/Linux/LnxMisc.cpp
++++ b/common/Linux/LnxMisc.cpp
+@@ -13,14 +13,18 @@
+ 
+ #include "fmt/format.h"
+ 
++#ifndef __ANDROID__
+ #include <dbus/dbus.h>
++#endif
+ #include <spawn.h>
+ #include <sys/sysinfo.h>
+ #include <sys/time.h>
+ #include <sys/wait.h>
+ #include <unistd.h>
++#ifndef __ANDROID__
+ #include <X11/Xlib.h>
+ #include <X11/extensions/XInput2.h>
++#endif
+ 
+ #include <cstdlib>
+ #include <cstring>
+@@ -140,6 +144,7 @@ std::string GetOSVersionString()
+ #endif
+ }
+ 
++#ifndef __ANDROID__
+ static bool SetScreensaverInhibitDBus(const bool inhibit_requested, const char* program_name, const char* reason)
+ {
+ 	static dbus_uint32_t s_cookie;
+@@ -328,6 +333,27 @@ void Common::DetachMousePositionCb()
+ 		mouseThread.join();
+ 	}
+ }
++#else // __ANDROID__
++// Android: sem DBus/X11. A Activity mantém a tela ligada (FLAG_KEEP_SCREEN_ON) e não há
++// cursor de mouse do sistema para controlar. Needs proper testing.
++bool Common::InhibitScreensaver(bool inhibit)
++{
++	return false;
++}
++
++void Common::SetMousePosition(int x, int y)
++{
++}
++
++bool Common::AttachMousePositionCb(std::function<void(int, int)> cb)
++{
++	return false;
++}
++
++void Common::DetachMousePositionCb()
++{
++}
++#endif // __ANDROID__
+ 
+ bool Common::PlaySoundAsync(const char* path)
+ {
+diff --git a/pcsx2/GS/GS.cpp b/pcsx2/GS/GS.cpp
+index a0b988f2..713b6fde 100644
+--- a/pcsx2/GS/GS.cpp
++++ b/pcsx2/GS/GS.cpp
+@@ -1033,6 +1033,9 @@ void GSFreeWrappedMemory(void* ptr, size_t size, size_t repeat)
+ #include <sys/stat.h>
+ #include <fcntl.h>
+ #include <unistd.h>
++#ifdef __ANDROID__
++#include <android/sharedmem.h>
++#endif
+ 
+ static int s_shm_fd = -1;
+ 
+@@ -1041,6 +1044,16 @@ void* GSAllocateWrappedMemory(size_t size, size_t repeat)
+ 	pxAssert(s_shm_fd == -1);
+ 
+ 	const char* file_name = "/GS.mem";
++#ifdef __ANDROID__
++	// Bionic has no shm_open(); ASharedMemory (API 26+) gives an anonymous, already sized fd.
++	s_shm_fd = ASharedMemory_create(file_name, repeat * size);
++	if (s_shm_fd < 0)
++	{
++		fprintf(stderr, "Failed to create %s due to %s\n", file_name, strerror(errno));
++		s_shm_fd = -1;
++		return nullptr;
++	}
++#else
+ 	s_shm_fd = shm_open(file_name, O_RDWR | O_CREAT | O_EXCL, 0600);
+ 	if (s_shm_fd != -1)
+ 	{
+@@ -1054,6 +1067,7 @@ void* GSAllocateWrappedMemory(size_t size, size_t repeat)
+ 
+ 	if (ftruncate(s_shm_fd, repeat * size) < 0)
+ 		fprintf(stderr, "Failed to reserve memory due to %s\n", strerror(errno));
++#endif
+ 
+ 	void* fifo = mmap(nullptr, size * repeat, PROT_READ | PROT_WRITE, MAP_SHARED, s_shm_fd, 0);
+ 
+-- 
+2.55.0
+

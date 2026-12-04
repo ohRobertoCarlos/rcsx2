@@ -1,0 +1,55 @@
+From fe6b7eba36ef08eb823e01c56a0163584131bb9a Mon Sep 17 00:00:00 2001
+From: Roberto Carlos <robertocarlosdeveloper@gmail.com>
+Date: Sun, 29 Nov 2026 01:49:39 -0300
+Subject: [PATCH 06/19] Android: let the frontend provide the audio stream
+
+The bundled cubeb has no Android backends and SDL audio needs its Java
+glue. On Android, AudioStream::CreateStream() asks the frontend
+(Host::CreateAndroidAudioStream, AAudio) for any non-null backend.
+
+Needs proper testing on devices.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ pcsx2/Host/AudioStream.cpp | 7 +++++++
+ pcsx2/Host/AudioStream.h   | 9 +++++++++
+ 2 files changed, 16 insertions(+)
+
+diff --git a/pcsx2/Host/AudioStream.cpp b/pcsx2/Host/AudioStream.cpp
+index de96b927..f58105cf 100644
+--- a/pcsx2/Host/AudioStream.cpp
++++ b/pcsx2/Host/AudioStream.cpp
+@@ -111,6 +111,13 @@ std::unique_ptr<AudioStream> AudioStream::CreateStream(AudioBackend backend, u32
+ 		GetBackendName(backend), sample_rate, GetExpansionModeName(parameters.expansion_mode), parameters.buffer_ms, parameters.output_latency_ms,
+ 		stretch_enabled ? "enabled" : "disabled", driver_name, device_name);
+ 
++#ifdef __ANDROID__
++	// The bundled cubeb has no Android backends and SDL audio needs its Java glue; the frontend
++	// provides an AAudio stream instead.
++	if (backend != AudioBackend::Null)
++		return Host::CreateAndroidAudioStream(sample_rate, parameters, stretch_enabled, error);
++#endif
++
+ 	switch (backend)
+ 	{
+ 		case AudioBackend::Cubeb:
+diff --git a/pcsx2/Host/AudioStream.h b/pcsx2/Host/AudioStream.h
+index 266b654d..31524c54 100644
+--- a/pcsx2/Host/AudioStream.h
++++ b/pcsx2/Host/AudioStream.h
+@@ -260,3 +260,12 @@ void AudioStream::SampleReaderImpl(SampleType* dest, const SampleType* src, u32
+ 		src += luts[static_cast<size_t>(mode)].second;
+ 	}
+ }
++
++#ifdef __ANDROID__
++namespace Host
++{
++	/// Implemented by the Android frontend (AAudio).
++	std::unique_ptr<AudioStream> CreateAndroidAudioStream(u32 sample_rate, const AudioStreamParameters& parameters,
++		bool stretch_enabled, Error* error);
++} // namespace Host
++#endif
+-- 
+2.55.0
+

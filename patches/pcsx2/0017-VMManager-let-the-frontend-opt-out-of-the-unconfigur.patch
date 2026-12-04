@@ -1,0 +1,33 @@
+From 3d83adfa0b3eb17a3c625406911161df56ae293d Mon Sep 17 00:00:00 2001
+From: Roberto Carlos <robertocarlosdeveloper@gmail.com>
+Date: Tue, 1 Dec 2026 16:32:30 -0300
+Subject: [PATCH 17/19] VMManager: let the frontend opt out of the
+ unconfigured-controller warning
+
+Frontends that feed the pad state directly (Pad::SetControllerState) have
+no input bindings, so the warning is always wrong there. [Pad]
+WarnUnconfigured (default true) keeps the current behaviour.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ pcsx2/VMManager.cpp | 4 ++++
+ 1 file changed, 4 insertions(+)
+
+diff --git a/pcsx2/VMManager.cpp b/pcsx2/VMManager.cpp
+index 6f334dc4..b2ff80c0 100644
+--- a/pcsx2/VMManager.cpp
++++ b/pcsx2/VMManager.cpp
+@@ -726,6 +726,10 @@ void VMManager::WarnAboutUnconfiguredController()
+ 	if (!si || HasAnyBindingsForPad(*si, 0))
+ 		return;
+ 
++	// Frontends that feed the pad state themselves (Pad::SetControllerState) have no bindings here.
++	if (!si->GetBoolValue("Pad", "WarnUnconfigured", true))
++		return;
++
+ 	Host::AddIconOSDMessage("ControllerNotConfigured", ICON_FA_GAMEPAD,
+ 		TRANSLATE_STR("VMManager", "Controller 1 has no input bindings configured."), Host::OSD_WARNING_DURATION);
+ }
+-- 
+2.55.0
+

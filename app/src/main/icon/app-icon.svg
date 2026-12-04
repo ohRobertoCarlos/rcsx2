@@ -1,0 +1,71 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Ícone do app (fonte editável). Grade de ícone adaptativo do Android: 108×108, área segura = círculo
+  de diâmetro 66 no centro. Dois grupos: "background" (fundo) e "foreground" (controle).
+  Depois de editar: python3 scripts/icon/svg2vector.py
+  O controle vem de ps2-original.svg (desenho do usuário, grade de 256), reduzido para a área segura;
+  botões de ação só coloridos, sem os símbolos de marca de terceiros.
+-->
+<svg xmlns="http://www.w3.org/2000/svg" width="108" height="108" viewBox="0 0 108 108">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="108" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#2F6BD8"/>
+      <stop offset="1" stop-color="#0B2A6B"/>
+    </linearGradient>
+    <linearGradient id="bodyGrad" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#2D3139" />
+      <stop offset="100%" stop-color="#1A1C20" />
+    </linearGradient>
+    
+    
+    <radialGradient id="stickGrad" cx="40%" cy="40%" r="60%">
+      <stop offset="0%" stop-color="#3E434E" />
+      <stop offset="100%" stop-color="#141619" />
+    </radialGradient>
+  </defs>
+  <g id="background">
+    <path fill="url(#bg)" d="M0,0 H108 V108 H0 Z"/>
+  </g>
+  <!-- Controle (grade de 256) centrado em (54,54): centro do desenho (128,115), escala 0.245 (o ponto mais distante, a 128 do centro, cabe no raio 33). -->
+  <g id="foreground" transform="translate(54,54) scale(0.245) translate(-128,-115)">
+    <path d="M 128 52 L 128 24" stroke="#1A1C20" stroke-width="6" stroke-linecap="round" />
+    <rect x="121" y="46" width="14" height="10" rx="2" fill="#141619" />
+    <rect x="44" y="48" width="38" height="14" rx="5" fill="#141619" />
+    <rect x="174" y="48" width="38" height="14" rx="5" fill="#141619" />
+    <path d="M 56 56
+    C 34 56, 22 72, 18 104
+    L 12 168
+    C 9 190, 22 206, 38 206
+    C 52 206, 62 192, 72 166
+    L 84 144
+    L 172 144
+    L 184 166
+    C 194 192, 204 206, 218 206
+    C 234 206, 247 190, 244 168
+    L 238 104
+    C 234 72, 222 56, 200 56
+    Z" fill="url(#bodyGrad)" stroke="#111215" stroke-width="3" stroke-linejoin="round" />
+    <circle cx="62" cy="98" r="30" fill="#23262D" />
+    <circle cx="194" cy="98" r="30" fill="#23262D" />
+    <g fill="#141619">
+    <path d="M 55 75 L 69 75 L 69 89 L 62 94 L 55 89 Z" />
+    <path d="M 55 121 L 69 121 L 69 107 L 62 102 L 55 107 Z" />
+    <path d="M 39 91 L 39 105 L 53 105 L 58 98 L 53 91 Z" />
+    <path d="M 85 91 L 85 105 L 71 105 L 66 98 L 71 91 Z" />
+    </g>
+    <rect x="100" y="94" width="14" height="7" rx="2" fill="#141619" />
+    <polygon points="142,94 156,97.5 142,101" fill="#141619" />
+    <circle cx="128" cy="112" r="2.5" fill="#FF2A2A" />
+    <rect x="121" y="118" width="14" height="6" rx="3" fill="#141619" />
+    <circle cx="194" cy="76" r="9.5" fill="#38E098" />
+    <circle cx="216" cy="98" r="9.5" fill="#FF5E5E" />
+    <circle cx="194" cy="120" r="9.5" fill="#6495ED" />
+    <circle cx="172" cy="98" r="9.5" fill="#FF85C0" />
+    <circle cx="94" cy="136" r="22" fill="#1A1C20" stroke="#111215" stroke-width="2" />
+    <circle cx="94" cy="136" r="16" fill="url(#stickGrad)" />
+    <circle cx="94" cy="136" r="11" fill="none" stroke="#282B33" stroke-width="1.5" />
+    <circle cx="162" cy="136" r="22" fill="#1A1C20" stroke="#111215" stroke-width="2" />
+    <circle cx="162" cy="136" r="16" fill="url(#stickGrad)" />
+    <circle cx="162" cy="136" r="11" fill="none" stroke="#282B33" stroke-width="1.5" />
+  </g>
+</svg>

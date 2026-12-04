@@ -1,0 +1,38 @@
+From 195a43c716b2e27ee0c76bb504ba0310a633eba3 Mon Sep 17 00:00:00 2001
+From: Roberto Carlos <robertocarlosdeveloper@gmail.com>
+Date: Sun, 29 Nov 2026 10:26:27 -0300
+Subject: [PATCH 11/19] ARM64: allow MTVU with the interpreted VU1
+
+Profiling a 3D game on an ARM64 device showed ~70% of the EE thread in
+the VU1 interpreter. The MTVU thread only calls CpuVU1->Execute(), so
+let it run the interpreter on ARM64 (no VU1 recompiler yet) when
+vuThread is enabled. Not a combination upstream tests.
+
+Needs proper testing on devices.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ pcsx2/Config.h | 7 +++++++
+ 1 file changed, 7 insertions(+)
+
+diff --git a/pcsx2/Config.h b/pcsx2/Config.h
+index 21adcf1f..4e238038 100644
+--- a/pcsx2/Config.h
++++ b/pcsx2/Config.h
+@@ -1501,6 +1501,13 @@ namespace EmuFolders
+ #ifdef _M_X86 // TODO: Remove me once EE/VU/IOP recs are added.
+ #define REC_VU1 (EmuConfig.Cpu.Recompiler.EnableVU1)
+ #define THREAD_VU1 (REC_VU1 && EmuConfig.Speedhacks.vuThread)
++#elif defined(ARCH_ARM64)
++// ARM64 (Android port): no VU1 recompiler yet, but the MTVU thread only calls CpuVU1->Execute(),
++// which works with the interpreter too. Running the VU1 interpreter there takes it off the EE
++// thread, where it was ~70% of the time in 3D games. Not a combination upstream tests: needs
++// proper testing.
++#define REC_VU1 false
++#define THREAD_VU1 (EmuConfig.Speedhacks.vuThread)
+ #else
+ #define THREAD_VU1 false
+ #define REC_VU1 false
+-- 
+2.55.0
+

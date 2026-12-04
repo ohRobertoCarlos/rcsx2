@@ -1,0 +1,57 @@
+From 9359e4d7f66a561b99e0bb5f5a9b3ed0bce46fab Mon Sep 17 00:00:00 2001
+From: Roberto Carlos <robertocarlosdeveloper@gmail.com>
+Date: Sun, 29 Nov 2026 01:01:53 -0300
+Subject: [PATCH 03/19] GS: fix render API recursion; Android shaderc library
+ name
+
+- GetAPIForRenderer(): when the preferred renderer itself has no device
+  API (SW with neither Vulkan nor OpenGL built) it recursed until the
+  stack overflowed; return RenderAPI::None instead.
+- VKShaderCache: on Android load the unversioned libshaderc_shared.so
+  (libraries inside an APK have no version suffix).
+
+Needs proper testing on devices.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ pcsx2/GS/GS.cpp                             | 9 ++++++++-
+ pcsx2/GS/Renderers/Vulkan/VKShaderCache.cpp | 3 ++-
+ 2 files changed, 10 insertions(+), 2 deletions(-)
+
+diff --git a/pcsx2/GS/GS.cpp b/pcsx2/GS/GS.cpp
+index 713b6fde..100757e3 100644
+--- a/pcsx2/GS/GS.cpp
++++ b/pcsx2/GS/GS.cpp
+@@ -101,7 +101,14 @@ static RenderAPI GetAPIForRenderer(GSRendererType renderer)
+ 
+ 			// We could end up here if we ever removed a renderer.
+ 		default:
+-			return GetAPIForRenderer(GSUtil::GetPreferredRenderer());
++		{
++			// The preferred renderer can itself land here (e.g. SW when neither Vulkan nor OpenGL
++			// is built), which used to recurse until the stack overflowed.
++			const GSRendererType preferred = GSUtil::GetPreferredRenderer();
++			if (preferred == renderer)
++				return RenderAPI::None;
++			return GetAPIForRenderer(preferred);
++		}
+ 	}
+ }
+ 
+diff --git a/pcsx2/GS/Renderers/Vulkan/VKShaderCache.cpp b/pcsx2/GS/Renderers/Vulkan/VKShaderCache.cpp
+index 5f8b2ba4..c9b23779 100644
+--- a/pcsx2/GS/Renderers/Vulkan/VKShaderCache.cpp
++++ b/pcsx2/GS/Renderers/Vulkan/VKShaderCache.cpp
+@@ -139,7 +139,8 @@ bool dyn_shaderc::Open()
+ 
+ 	Error error;
+ 
+-#ifdef _WIN32
++#if defined(_WIN32) || defined(__ANDROID__)
++	// Android: libraries inside the APK have no version suffix.
+ 	const std::string libname = DynamicLibrary::GetVersionedFilename("shaderc_shared");
+ #else
+ 	// Use versioned, bundle post-processing adds it..
+-- 
+2.55.0
+

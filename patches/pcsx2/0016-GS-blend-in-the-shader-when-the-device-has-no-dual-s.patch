@@ -1,0 +1,84 @@
+From 8fda84a07d4d9856105e16a55298232292106b23 Mon Sep 17 00:00:00 2001
+From: Roberto Carlos <robertocarlosdeveloper@gmail.com>
+Date: Tue, 1 Dec 2026 13:27:08 -0300
+Subject: [PATCH 16/19] GS: blend in the shader when the device has no
+ dual-source blending
+
+Arm Mali's stock Vulkan driver reports dualSrcBlend=false, while the HW
+renderer's blend paths use SRC1 factors, so alpha-blended sprites came
+out as flat silhouettes on black boxes. GSDevice::FeatureSupport gains
+dual_source_blend (true everywhere but Vulkan without the feature);
+without it EmulateBlending forces shader blending and the simple
+RGB-only alpha test path is skipped. Approach from ARMSX2.
+Needs proper testing.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ pcsx2/GS/Renderers/Common/GSDevice.h     |  2 ++
+ pcsx2/GS/Renderers/HW/GSRendererHW.cpp   | 10 ++++++++--
+ pcsx2/GS/Renderers/Vulkan/GSDeviceVK.cpp |  5 +++++
+ 3 files changed, 15 insertions(+), 2 deletions(-)
+
+diff --git a/pcsx2/GS/Renderers/Common/GSDevice.h b/pcsx2/GS/Renderers/Common/GSDevice.h
+index 6f9c8057..58c53f0a 100644
+--- a/pcsx2/GS/Renderers/Common/GSDevice.h
++++ b/pcsx2/GS/Renderers/Common/GSDevice.h
+@@ -1421,9 +1421,11 @@ public:
+ 		bool aa1                  : 1; ///< Supports the GS AA1 feature.
+ 		bool rov                  : 1; ///< Supports rasterizer ordered views for both depth and color.
+ 		bool copyless_ds_as_rt    : 1; ///< Supports DS as RT without any copies.
++		bool dual_source_blend    : 1; ///< Supports a second fragment output (SRC1) as a blend factor. Arm Mali's stock Vulkan driver does not.
+ 		FeatureSupport()
+ 		{
+ 			memset(this, 0, sizeof(*this));
++			dual_source_blend = true;
+ 		}
+ 		/// Supports feedback loops through either texture barriers or rt copies.
+ 		bool feedback_loops() const { return texture_barrier || multidraw_fb_copy; }
+diff --git a/pcsx2/GS/Renderers/HW/GSRendererHW.cpp b/pcsx2/GS/Renderers/HW/GSRendererHW.cpp
+index 6161dc8e..a432a601 100644
+--- a/pcsx2/GS/Renderers/HW/GSRendererHW.cpp
++++ b/pcsx2/GS/Renderers/HW/GSRendererHW.cpp
+@@ -7209,7 +7209,11 @@ void GSRendererHW::EmulateBlending(int rt_alpha_min, int rt_alpha_max, DATEOptio
+ 		(m_conf.ps.IsFeedbackLoopDepth() && !features.depth_feedback) ||
+ 		
+ 		// Force SW blending with barriers.
+-		GSConfig.UseDebugBlend;
++		GSConfig.UseDebugBlend ||
++
++		// No dual-source blending (Arm Mali's stock Vulkan driver): the hardware blend paths below use
++		// SRC1 factors, so blend in the shader instead. Needs proper testing.
++		(!features.dual_source_blend && features.feedback_loops());
+ 	
+ 	if (force_sw_blending)
+ 	{
+@@ -9130,7 +9134,9 @@ void GSRendererHW::EmulateAlphaTest(DATEOptions& date_options)
+ 
+ 	// Flags to determine if we can achieve full accuracy with less passes.
+ 	const bool simple_fb_only = (afail == AFAIL_FB_ONLY) && independent_z;
+-	const bool simple_rgb_only = (afail == AFAIL_RGB_ONLY) && independent_z && independent_rgb;
++	// The simple RGB-only path selects A with a dual-source blend.
++	const bool simple_rgb_only = (afail == AFAIL_RGB_ONLY) && independent_z && independent_rgb &&
++		g_gs_device->Features().dual_source_blend;
+ 	const bool simple_zb_only = (afail == AFAIL_ZB_ONLY) && independent_z;
+ 
+ 	// Determine where RT and/or depth are needed for the feedback methods.
+diff --git a/pcsx2/GS/Renderers/Vulkan/GSDeviceVK.cpp b/pcsx2/GS/Renderers/Vulkan/GSDeviceVK.cpp
+index 9356ec06..8856c68f 100644
+--- a/pcsx2/GS/Renderers/Vulkan/GSDeviceVK.cpp
++++ b/pcsx2/GS/Renderers/Vulkan/GSDeviceVK.cpp
+@@ -2931,6 +2931,11 @@ bool GSDeviceVK::CheckFeatures()
+ 		m_features.framebuffer_fetch = m_optional_extensions.vk_ext_rasterization_order_attachment_access;
+ 	}
+ 	m_features.texture_barrier = GSConfig.OverrideTextureBarriers != 0;
++	// Without dualSrcBlend (Arm Mali's stock driver) every blend that needs the second output is done in the
++	// shader instead (GSRendererHW::EmulateBlending). Approach from ARMSX2 (GPL-3.0).
++	m_features.dual_source_blend = m_device_features.dualSrcBlend;
++	if (!m_features.dual_source_blend)
++		Console.Warning("VK: dualSrcBlend is not supported, blending in the shader.");
+ 	m_features.multidraw_fb_copy = false;
+ 	m_features.broken_point_sampler = false;
+ 
+-- 
+2.55.0
+
