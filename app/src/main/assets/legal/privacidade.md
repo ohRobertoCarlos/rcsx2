@@ -1,57 +1,74 @@
 # Política de Privacidade
 
-Versão 1 — modelo: revise antes de publicar.
+Versão 1 — dezembro de 2026
 
 [[sem-coleta]]
 ## 1. Resumo
-O {APP} funciona inteiramente no aparelho e não coleta nem envia dados pessoais, de uso ou de erros.
+O {APP} funciona inteiramente no aparelho. Ele não coleta nem envia dados pessoais, de uso ou de erros, e não tem contas, publicidade nem rastreamento.
 
 ## 2. O que fica no aparelho
-BIOS, jogos, memory cards, save states, configurações e a lista de jogos ficam no armazenamento do aparelho e não são enviados. O app não tem contas, publicidade nem rastreamento.
+O BIOS que você escolhe é copiado para a pasta do app. Ele, os memory cards, save states, configurações, a lista de jogos e o histórico de jogos recentes ficam no armazenamento do aparelho. Os jogos são lidos de onde você os guardou; o app não os copia nem os envia.
 
 ## 3. Permissões
-- Acesso a arquivos: só às pastas e arquivos que você escolher (BIOS e jogos), pelo seletor do Android.
+- Arquivos: o app acessa só as pastas e os arquivos que você escolher (BIOS e jogos), pelo seletor do Android.
 - Vibração: para a vibração dos controles na tela.
 - Internet: declarada no app, mas esta versão não envia dados.
 
-## 4. Base legal (LGPD)
-Como o app não coleta dados pessoais, não há tratamento de dados pelo responsável pelo app. Se isso mudar, esta política será atualizada e o app pedirá o seu aceite novamente.
+## 4. Backup do Android
+Se o backup automático do Android estiver ligado no aparelho, o próprio Android pode incluir as configurações do app no backup da sua conta Google. Esse backup é feito pelo sistema, sob as regras do Google, e não pelo {APP}. Você pode desligá-lo nas configurações do Android.
 
-## 5. Seus direitos
-Os dados do app ficam no aparelho e são apagados ao desinstalá-lo ou ao limpar os dados do app nas configurações do Android.
+## 5. Base legal (LGPD)
+Como o app não coleta dados pessoais, o responsável pelo app não faz tratamento de dados pessoais (Lei 13.709/2018). Se isso mudar, esta política será atualizada e o app pedirá o seu aceite novamente.
+
+## 6. Como apagar os dados do app
+Os dados do app são apagados ao desinstalá-lo ou ao limpar os dados dele nas configurações do Android. Isso inclui memory cards e save states: faça uma cópia antes, se quiser guardá-los.
 [[/sem-coleta]]
 [[com-coleta]]
 ## 1. Resumo
-O {APP} funciona sem enviar nada para fora do aparelho. Se você ligar "Compartilhar dados de uso e erros", o app envia dados técnicos e anônimos que ajudam a encontrar e corrigir problemas. Essa opção vem desligada e pode ser desligada a qualquer momento, sem perder nenhuma função do app.
+O {APP} funciona sem enviar nada para fora do aparelho. Se você ligar "Compartilhar dados de uso e erros", o app envia dados técnicos que ajudam a encontrar e corrigir problemas. Esses dados não incluem seu nome nem contas e são ligados apenas a um identificador aleatório desta instalação. A opção vem desligada e pode ser desligada a qualquer momento, sem perder nenhuma função do app.
 
 ## 2. O que fica só no aparelho
-BIOS, jogos, memory cards, save states, configurações e a lista de jogos ficam no armazenamento do aparelho e não são enviados.
+O BIOS que você escolhe é copiado para a pasta do app. Ele, os memory cards, save states, configurações, a lista de jogos e o histórico de jogos recentes ficam no armazenamento do aparelho e nunca são enviados pelo app. Os jogos são lidos de onde você os guardou; o app não os copia nem os envia.
 
 ## 3. O que é enviado, se você permitir
-- Aparelho: fabricante, modelo, chip (SoC), GPU, quantidade de RAM, número de núcleos e frequência da CPU, versão do Android, resolução da tela.
+- Aparelho: fabricante, modelo, chip (SoC), GPU, arquitetura do processador, quantidade de RAM, número de núcleos e frequência da CPU, versão do Android e resolução da tela.
 - App: versão do app e do núcleo de emulação.
 - Jogo: o código de identificação do disco (por exemplo, SLUS-21358) e o código de verificação do executável (CRC). Não enviamos nomes de arquivos nem de pastas.
-- Sessões: tempo jogado, quadros por segundo, velocidade da emulação, resolução interna e as configurações de emulação usadas.
-- Erros: falhas ao abrir um jogo ou ao salvar e carregar estados, travamentos e fechamentos inesperados do app, com o jogo que estava rodando. Caminhos de arquivos são removidos das mensagens.
+- Sessões: tempo jogado, tempo para iniciar o jogo, quadros por segundo, velocidade da emulação, resolução interna e as configurações de emulação usadas.
+- Erros: falhas ao abrir um jogo ou ao salvar e carregar estados, travamentos e fechamentos inesperados do app (inclusive por falta de memória), com o jogo que estava rodando, o registro técnico do erro e o uso de memória no momento. Caminhos de arquivos são removidos antes do envio.
+- A data e a hora de cada evento.
 - Um identificador aleatório desta instalação, que não é o ID do aparelho e pode ser trocado por você.
 
 Não coletamos nome, e-mail, contas, contatos, localização nem o identificador do aparelho.
 
+Você pode ver exatamente o que será enviado antes do envio, em Configurações → Privacidade e dados → Ver dados.
+
 ## 4. Para que usamos
-Só para descobrir e corrigir problemas de compatibilidade e desempenho e priorizar melhorias. Não vendemos nem compartilhamos os dados para publicidade.
+Só para descobrir e corrigir problemas de compatibilidade e desempenho e decidir quais melhorias fazer primeiro. Não vendemos os dados nem os usamos ou compartilhamos para publicidade.
 
 ## 5. Base legal (LGPD)
-O tratamento se baseia no seu consentimento (art. 7º, I, da Lei 13.709/2018), dado ao ligar a opção. Você pode revogá-lo desligando a opção.
+O tratamento se baseia no seu consentimento (art. 7º, I, da Lei 13.709/2018), dado ao ligar a opção. Você pode revogá-lo a qualquer momento desligando a opção (art. 8º, § 5º).
 
 ## 6. Envio, armazenamento e retenção
-Os dados são enviados por conexão criptografada (HTTPS) para um servidor do responsável pelo app. O servidor não grava o endereço IP. Os dados ficam guardados por até 12 meses e depois são apagados. Eventos que não puderam ser enviados ficam no aparelho por até 30 dias.
+Os dados são enviados por conexão criptografada (HTTPS) para um servidor do responsável pelo app. O servidor não grava o endereço IP. Os dados ficam guardados por até 12 meses e depois são apagados. Eventos que ainda não puderam ser enviados ficam no aparelho por até 30 dias; ao desligar a opção, eles são apagados na hora.
 
 ## 7. Seus direitos
-Você pode, a qualquer momento, em Configurações → Privacidade e dados: desligar o compartilhamento, ver os dados pendentes de envio, apagá-los e trocar o identificador da instalação. Para pedir a exclusão dos dados já enviados, informe o identificador mostrado nessa tela pelo contato abaixo.
+A LGPD (art. 18) garante a você, entre outros, os direitos de confirmar se tratamos seus dados, acessá-los, corrigi-los, pedir a exclusão e revogar o consentimento. No app, em Configurações → Privacidade e dados, você pode a qualquer momento:
+- desligar o compartilhamento;
+- ver os dados que aguardam envio e apagá-los;
+- trocar o identificador da instalação.
+
+Para acessar ou excluir dados já enviados, informe pelo contato abaixo o identificador mostrado nessa tela. Anote o identificador antes de trocá-lo: os dados enviados com o identificador antigo só podem ser localizados por ele.
+
+## 8. Crianças
+Se você tem menos de 12 anos, só ligue o compartilhamento de dados com a autorização de um dos pais ou do responsável.
+
+## 9. Backup do Android
+Se o backup automático do Android estiver ligado no aparelho, o próprio Android pode incluir as configurações do app no backup da sua conta Google. Esse backup é feito pelo sistema, sob as regras do Google, e não pelo {APP}. Você pode desligá-lo nas configurações do Android.
 [[/com-coleta]]
 
 ## Mudanças
-Se esta política mudar, o app pedirá o seu aceite novamente.
+Se esta política mudar, o app mostrará a nova versão e pedirá o seu aceite novamente.
 
 ## Contato
 {CONTATO}
