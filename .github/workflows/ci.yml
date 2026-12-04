@@ -62,6 +62,9 @@ jobs:
         run: |
           sdkmanager --install "ndk;27.1.12297006" "cmake;3.22.1" "platforms;android-36"
           sudo apt-get update && sudo apt-get install -y flex bison
+      # Antes do build-deps.sh: o setup-gradle valida todo gradle-wrapper.jar da pasta, e o código do
+      # SDL3 extraído em build-android/deps/src traz um wrapper fora da lista oficial (nunca usado).
+      - uses: gradle/actions/setup-gradle@v4
       - name: Cache das dependências (deps-android)
         uses: actions/cache@v4
         with:
@@ -77,7 +80,6 @@ jobs:
         run: scripts/android/build-core.sh
       - name: Patches de jogos do PCSX2
         run: scripts/android/fetch-patches.sh
-      - uses: gradle/actions/setup-gradle@v4
       - name: APK de debug
         run: ./gradlew assembleDebug --no-daemon
       - uses: actions/upload-artifact@v4
