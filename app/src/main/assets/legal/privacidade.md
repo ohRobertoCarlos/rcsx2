@@ -1,6 +1,6 @@
 # Política de Privacidade
 
-Versão 1 — dezembro de 2026
+Versão 2 — dezembro de 2026
 
 [[sem-coleta]]
 ## 1. Resumo
@@ -12,7 +12,10 @@ O BIOS que você escolhe é copiado para a pasta do app. Ele, os memory cards, s
 ## 3. Permissões
 - Arquivos: o app acessa só as pastas e os arquivos que você escolher (BIOS e jogos), pelo seletor do Android.
 - Vibração: para a vibração dos controles na tela.
-- Internet: declarada no app, mas esta versão não envia dados.
+- Internet: só para procurar versões novas (veja abaixo). Esta versão não envia dados.
+
+## 3a. Aviso de versão nova
+Uma vez por dia, o app consulta a página pública de versões do {APP} no GitHub para saber se saiu uma versão nova. O pedido não leva nenhum dado seu nem do aparelho; como em qualquer acesso à internet, o GitHub recebe o endereço IP da conexão, sob a política de privacidade do próprio GitHub. Nada é baixado nem instalado pelo app: o botão "Baixar" só abre a página no navegador. Dá para desligar em Configurações → Sobre → Atualizações.
 
 ## 4. Backup do Android
 Se o backup automático do Android estiver ligado no aparelho, o próprio Android pode incluir as configurações do app no backup da sua conta Google. Esse backup é feito pelo sistema, sob as regras do Google, e não pelo {APP}. Você pode desligá-lo nas configurações do Android.
@@ -51,6 +54,9 @@ O tratamento se baseia no seu consentimento (art. 7º, I, da Lei 13.709/2018), d
 
 ## 6. Envio, armazenamento e retenção
 Os dados são enviados por conexão criptografada (HTTPS) para um servidor do responsável pelo app. Erros e travamentos são enviados assim que acontecem (os fechamentos inesperados, na próxima vez que o app abrir); as sessões de jogo, uma vez por dia. O servidor não grava o endereço IP. Os dados ficam guardados por até 12 meses e depois são apagados. Eventos que ainda não puderam ser enviados ficam no aparelho por até 30 dias; ao desligar a opção, eles são apagados na hora.
+
+## 6a. Aviso de versão nova
+Uma vez por dia, o app consulta a página pública de versões do {APP} no GitHub para saber se saiu uma versão nova. Essa consulta não leva o identificador nem dados do aparelho; o GitHub recebe o endereço IP da conexão, sob a política de privacidade dele. Nada é baixado nem instalado pelo app: o botão "Baixar" só abre a página no navegador. Dá para desligar em Configurações → Sobre → Atualizações, independentemente do compartilhamento de dados.
 
 ## 7. Seus direitos
 A LGPD (art. 18) garante a você, entre outros, os direitos de confirmar se tratamos seus dados, acessá-los, corrigi-los, pedir a exclusão e revogar o consentimento. No app, em Configurações → Privacidade e dados, você pode a qualquer momento:

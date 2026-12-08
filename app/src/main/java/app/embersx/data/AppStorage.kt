@@ -102,6 +102,16 @@ class AppPrefs(context: Context) {
             o.keys().asSequence().associateWith { o.getLong(it) }
         }.getOrDefault(emptyMap())
 
+    /** Procurar versão nova no GitHub uma vez por dia (Configurações → Sobre). */
+    var updateCheckEnabled: Boolean
+        get() = sp.getBoolean("update_check", true)
+        set(v) = sp.edit().putBoolean("update_check", v).apply()
+
+    /** Última verificação que conseguiu resposta (ms). */
+    var lastUpdateCheck: Long
+        get() = sp.getLong("update_last_check", 0L)
+        set(v) = sp.edit().putLong("update_last_check", v).apply()
+
     fun markPlayed(uri: String) {
         val o = JSONObject(lastPlayed.toMutableMap().apply { put(uri, System.currentTimeMillis()) } as Map<*, *>)
         sp.edit().putString("last_played", o.toString()).apply()

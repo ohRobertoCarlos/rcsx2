@@ -12,6 +12,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import app.embersx.EmberApp
 import app.embersx.data.GameEntry
+import app.embersx.ui.screens.AutoUpdateCheck
 import app.embersx.ui.screens.ConsentScreen
 import app.embersx.ui.screens.ControllerMappingScreen
 import app.embersx.ui.screens.GameSettingsScreen
@@ -64,6 +65,7 @@ private fun AppRoot() {
     fun push(s: Screen) { stack = stack + s }
     fun pop() { if (stack.size > 1) stack = stack.dropLast(1) }
     BackHandler(enabled = stack.size > 1) { pop() }
+    AutoUpdateCheck()
 
     when (val current = stack.last()) {
         Screen.Library -> LibraryScreen(

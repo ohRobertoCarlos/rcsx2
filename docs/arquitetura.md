@@ -127,6 +127,17 @@ adaptativo: começa em 20 ms e cresce um "burst" a cada falha (underrun), até ~
   passadas 24 h do último envio). Falhou, fica na fila. O servidor de coleta não está neste repositório. Detalhes na
   Política de Privacidade (`app/src/main/assets/legal/`).
 
+## Aviso de versão nova
+
+- **Quando:** só no build de release, com `app.sourceUrl` apontando para um repositório do GitHub; ao
+  abrir o app, no máximo uma vez por dia (desligável em Configurações → Sobre → Atualizações).
+- **Como:** `update/UpdateChecker.kt` lê a última release pela API pública do GitHub, sem dados do
+  aparelho, e compara a tag (`v0.2.0`) com o `versionName`. Se for maior, `UpdateDialog` mostra as
+  novidades; "Baixar" abre a página do release no navegador.
+- **O que não faz:** não baixa nem instala APKs. O app não tem a permissão `REQUEST_INSTALL_PACKAGES`.
+- **Para publicar uma versão:** aumente `app.versionName` e `app.versionCode` e crie a release com a
+  tag `v<versionName>`, assinada com a mesma chave.
+
 ## Mapa das pastas
 
 ```

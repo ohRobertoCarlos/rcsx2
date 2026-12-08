@@ -313,6 +313,7 @@ private fun AboutContent() {
             HelpText("Versão ${AppInfo.version} · núcleo PCSX2 ${Ps2Core.version()}")
         }
     }
+    UpdateSettings()
     SettingsGroup("Licença") {
         Column(Modifier.padding(vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(

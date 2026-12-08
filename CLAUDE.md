@@ -56,6 +56,14 @@ escala por elemento). Menu de pausa com Reiniciar
   remove caminhos. `SessionTracker`: tempo jogado e desempenho por sessão (serial + CRC do jogo).
 - O servidor de coleta não faz parte deste repositório; o app só precisa da URL (`app.telemetryUrl`).
 
+## Aviso de versão nova
+`update/UpdateChecker.kt`: só no release e se `app.sourceUrl` for um repositório do GitHub. Uma vez por
+dia (`AppPrefs.updateCheckEnabled`/`lastUpdateCheck`) consulta `api.github.com/.../releases/latest`,
+compara a tag (`v0.2.0`) com `versionName` e mostra `UpdateDialog` (ui/screens/UpdateUi.kt); "Baixar" só
+abre a página do release no navegador. De propósito, o app não baixa nem instala APKs (sem
+`REQUEST_INSTALL_PACKAGES`). Configurações → Sobre → Atualizações (desligar, "Verificar agora").
+Publicar versão: aumentar `app.versionName`/`versionCode` e criar a release com a tag `v<versionName>`.
+
 ## Documentação
 `docs/` (índice em `docs/README.md`): arquitetura, histórico de construção, PCSX2/ARMSX2 e patches,
 build/release/testes, componentes de terceiros e licenças.
@@ -78,6 +86,7 @@ docs/                            documentação
 
 ## Comandos
 - Testes do core no PC (rápidos, use sempre): `./tests/host/run.sh`
+- Testes de unidade do Kotlin (JVM, sem aparelho): `./gradlew testDebugUnitTest` (em `app/src/test/`)
 - Core do PCSX2 para Android:
   1. `scripts/android/build-deps.sh` — dependências estáticas em `deps-android/` (uma vez; retoma).
   2. `scripts/android/build-core.sh` — gera `build-android/core/bin/libcore.so`. Usa 2 núcleos com

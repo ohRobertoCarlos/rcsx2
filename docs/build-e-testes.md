@@ -125,6 +125,7 @@ Para traduzir os endereços de um crash nativo, use a `libcore.so` **não-stripp
 | Teste | Comando | O que cobre |
 | --- | --- | --- |
 | Núcleo demo no PC | `./tests/host/run.sh` | Memory card, save state, disco, BIOS, display (rápido; rode sempre) |
+| Kotlin na JVM | `./gradlew testDebugUnitTest` | Lógica pura do app (`app/src/test/`): comparação de versões e texto das novidades |
 | Harness diferencial | `scripts/android/vu-harness.sh` (~45 min) | Interpretador × JIT: VU0, VU1 e COP2 macro pelo JIT do EE, via qemu-aarch64 |
 | No aparelho (só no build de debug) | Configurações → Avançado → Diagnóstico | Autoteste da ponte, BIOS sozinho, bisseção do JIT do EE |
 

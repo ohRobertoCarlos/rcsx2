@@ -42,6 +42,6 @@ class PrivacyStore(context: Context) {
     fun newInstallId(): String = UUID.randomUUID().toString().also { sp.edit().putString("install_id", it).apply() }
 
     companion object {
-        const val TERMS_VERSION = 1
+        const val TERMS_VERSION = 2
     }
 }

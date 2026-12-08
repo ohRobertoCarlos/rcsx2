@@ -104,6 +104,9 @@ dependencies {
     debugImplementation("androidx.compose.ui:ui-tooling")
     implementation("androidx.documentfile:documentfile:1.1.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
+
+    // Só nos testes de unidade da JVM (./gradlew testDebugUnitTest); não vai para o APK.
+    testImplementation("junit:junit:4.13.2")
 }
 
 // Recursos do PCSX2 (shaders do Vulkan, fontes do ImGui, GameDB...) vão como assets em
