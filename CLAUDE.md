@@ -7,7 +7,7 @@ no core, Vulkan, AAudio. O histórico por marcos está em `docs/historico-de-con
 ## Estado
 - App completo (biblioteca, BIOS, qualidade, formato de tela, memory cards, save states, controles
   remapeáveis e editáveis, menu de pausa, privacidade/telemetria opcional) sobre o núcleo PCSX2.
-- Núcleo: PCSX2 upstream + 20 patches no fork; JIT ARM64 (do ARMSX2) no EE, FPU (exceto modo Full),
+- Núcleo: PCSX2 upstream + 21 patches no fork; JIT ARM64 (do ARMSX2) no EE, FPU (exceto modo Full),
   IOP, VU0/VU1 (microVU) e COP2. O `DemoCore` só é usado se o APK for gerado sem a `libcore.so`.
 - Núcleo no submódulo `core/` (raso): fork `ohRobertoCarlos/pcsx2`, branch `android-port`. Envie
   primeiro o submódulo (`git -C core push origin android-port`), depois o repositório principal.
@@ -171,7 +171,7 @@ EE) foram validados.
   VuFmacFlags. VU1Trace/vu_capture/microVU_Divtrace vêm como estão (inertes fora dos testes).
 - Modelos numéricos extraídos do ARMSX2 para arquivos próprios: `pcsx2/EeFpuModel.cpp` (de FPU.cpp,
   namespace `EeFpuModelDetail`) e `pcsx2/VuEfuModel.cpp` (de VUops.cpp, com `g_vuMulBand`). Os
-  interpretadores do upstream não mudaram. `EEFPU_MODEL_CALL` = preserve_all (vem do cabeçalho).
+  interpretadores só mudaram no patch 0021 (abaixo). `EEFPU_MODEL_CALL` = preserve_all (vem do cabeçalho).
 - Contrato de layout: no ARM64 a memória de dados do VU1 fica em `vuState.vu1Mem`, logo depois de
   `vuRegs` (`VuStateStore` em VU.h, `kVU1MemFromState`); o JIT a alcança pelo ponteiro dos registradores.
 - Config: `CHECK_VU_EXACT`/`EnableVUAot` existem mas ficam desligados; `UseVUProgramCache()` = false.
@@ -193,10 +193,13 @@ EE) foram validados.
 - `kEeFprSlotsRelocated = false` (iR5900-arm64.h): os helpers de slot e o LWC1 nunca usam o formato
   realocado (antes, no modo Full, o LWC1 do JIT gravava 64 bits num FPR de 32).
 - `TrySwapDelaySlot`: C.F e CTC1 não vão mais para antes do BC1 (o x86 do upstream tem o mesmo erro com C.F).
-- Harness `fpu` (`tests/arm64`): ~1% de programas divergentes, todos arredondamento (≤72 ULP em
-  SUB/MSUBA com cancelamento: o JIT aplica guard bits, o interpretador do upstream não). Diferenças de
-  modelo excluídas do modo padrão: flags I/D (o DIV do JIT limpa antes, como o x86 e o console),
-  expoente 255 (o JIT trata como número, ex. SQRT), NaN, bits inteiros relidos como float.
+- Patch 0021, interpretadores alinhados aos JITs (são o fallback deles): `FPU.cpp` aplica os guard bits
+  no ADD/SUB/MADD/MSUB(A) (como o x86 e o ARM64), arredonda o produto antes da soma, faz DIV/SQRT/RSQRT
+  sob `FPUDivFPCR` e o DIV limpa I/D antes; `FPU.cpp` e `VUops.cpp` compilam com `-ffp-contract=off`
+  (o `-ffp-contract=fast` do PCSX2 virava FMA no ARM64 e ignora pragmas).
+- Harness `fpu` (`tests/arm64`): bit a bit (0 ULP, flags iguais) em 2000 programas. Diferenças de
+  modelo excluídas do modo padrão (`VU_HARNESS_HAZARDS=1`): expoente 255 (o JIT trata como número,
+  ex. SQRT), NaN, bits inteiros relidos como float, flags O/U (o JIT só limpa, o interpretador marca).
 - Bisseção no aparelho: grupo `fpu` do fallback (Diagnóstico) põe COP1 + LWC1/SWC1 no interpretador.
 - Ainda não medido no aparelho (ganho e imagem).
 
@@ -220,11 +223,12 @@ EE) foram validados.
     escrita no VI, inclusive via delay slot) e FMEQ/FMAND/FMOR logo após escrita no VI. O ARMSX2
     reescreveu essa parte do interpretador (VIWrites) para seguir o console; o upstream não.
   - Sem crash nem travamento em 1000 programas mistos com hazards.
-  - COP2 macro (modo `cop2`: JIT do EE + iCOP2 × interpretador do EE, FPCR do EE de produção): ~0,25%
-    de programas divergentes, todos arredondamento acumulado. Excluídas do modo padrão: Q lido sem
-    VWAITQ após DIV, CTC2 em VI1-15/CLIP/CMSAR0 (o upstream grava 32 bits), CFC2 de flags, VFTOI/VMFIR
-    relidos como float (NaN). Achado: o interpretador do upstream no ARM64 sofre com
-    `-ffp-contract=fast` (MSUBA vira FMA); o JIT está certo.
+  - COP2 macro (modo `cop2`: JIT do EE + iCOP2 × interpretador do EE, FPCR do EE de produção): bit a
+    bit desde o patch 0021 (antes ~0,25% divergentes: o interpretador do VU virava FMA com
+    `-ffp-contract=fast`). Flags de status/MAC ainda diferem (só informam). Excluídas do modo padrão: Q
+    lido sem VWAITQ após DIV, CTC2 em VI1-15/CLIP/CMSAR0 (o upstream grava 32 bits), CFC2 de flags,
+    VFTOI/VMFIR relidos como float (NaN).
+  - FMAC no modo micro (`float`, só informa): ainda até ~8 ULP no VU0 depois do 0021; não investigado.
 
 ## M3: tela de jogo completa com o PCSX2
 - `emu/EmuBackend.kt`: `DemoBackend` (NativeBridge) e `Pcsx2Backend` (Ps2Core). A `EmulationActivity`

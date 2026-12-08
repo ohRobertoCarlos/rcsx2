@@ -55,6 +55,7 @@ precisa:
 | 0018 | Notas do porte atualizadas | Só documentação (`ARMSX2-PORT.md`) |
 | 0019 | Nome RCSX2 nos comentários e na macro do harness | Troca do nome antigo (EmberSX) |
 | 0020 | JIT da FPU (iFPU do ARMSX2, caminho de precisão simples) | A FPU (COP1) era interpretada; corrige também o LWC1/SWC1 no modo Full e a troca do delay slot do BC1 |
+| 0021 | Interpretadores da FPU e do VU alinhados aos JITs | Guard bits, `FPUDivFPCR` e flags I/D na FPU; sem FMA (`-ffp-contract=off`) em `FPU.cpp`/`VUops.cpp`: o harness passa a bater bit a bit |
 
 ## O que veio do ARMSX2
 
@@ -69,7 +70,7 @@ técnicas em `core/pcsx2/arm64/ARMSX2-PORT.md`.
 - **VU0/VU1:** `microVU*-arm64.*`, `vuaot/` (compilado, mas desligado), `VuFmacFlags-arm64.h`,
   `FPU-divunit-arm64.*`.
 - **Modelos numéricos que o JIT chama:** `pcsx2/EeFpuModel.cpp` e `pcsx2/VuEfuModel.cpp`, extraídos do
-  interpretador do ARMSX2 para arquivos próprios. O interpretador do upstream não mudou.
+  interpretador do ARMSX2 para arquivos próprios. O interpretador do upstream só mudou no patch 0021.
 - **COP2 macro:** `iCOP2-arm64.cpp`.
 - **FPU (COP1):** `iFPU-arm64.cpp`, o caminho de precisão simples (modos de clamp 0 a 2, o padrão).
   Adaptado ao upstream: só o FCR31 (`fpuRegs.fcr31`; o FCR0 é a constante `FPU_REVISION`) e guard bits

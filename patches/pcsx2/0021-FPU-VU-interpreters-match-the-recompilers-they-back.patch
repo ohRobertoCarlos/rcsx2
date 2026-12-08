@@ -1,0 +1,222 @@
+From b34d71ab0db1121e136bfab32aa93c3f1ddb7732 Mon Sep 17 00:00:00 2001
+From: Roberto Carlos <75538918+ohRobertoCarlos@users.noreply.github.com>
+Date: Tue, 8 Dec 2026 17:03:01 -0300
+Subject: [PATCH] FPU/VU interpreters: match the recompilers they back
+
+The interpreters are what the ARM64 recompilers fall back to, and the
+differential harness compares against them:
+
+- FPU.cpp: guard-bit masking on ADD/SUB/ADDA/SUBA/MADD/MSUB/MADDA/MSUBA
+  (same as x86 FPU_ADD_SUB and arm64 fpuEmitGuardedAddSub), the product
+  rounded to a single before the add, DIV/SQRT/RSQRT under FPUDivFPCR as
+  the arm64 recompiler does, and DIV.S clears the I/D cause flags first
+  like both recompilers.
+- FPU.cpp and VUops.cpp are built with -ffp-contract=off: the global
+  -ffp-contract=fast (which pragmas do not override) fused multiplies
+  into FMAs on ARM64, one rounding instead of two.
+
+With this the harness's fpu and cop2 modes match bit for bit.
+Needs proper testing against games.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ pcsx2/CMakeLists.txt |  8 +++++
+ pcsx2/FPU.cpp        | 75 ++++++++++++++++++++++++++++++++++++--------
+ pcsx2/VUops.cpp      |  3 ++
+ 3 files changed, 73 insertions(+), 13 deletions(-)
+
+diff --git a/pcsx2/CMakeLists.txt b/pcsx2/CMakeLists.txt
+index c9aa473d..eef0d90f 100644
+--- a/pcsx2/CMakeLists.txt
++++ b/pcsx2/CMakeLists.txt
+@@ -36,6 +36,14 @@ else()
+ 	)
+ endif()
+ 
++if(NOT MSVC)
++	# The interpreters round every product and sum on their own, as the EE FPU and the VUs do, and
++	# as the recompilers they are compared against do. -ffp-contract=fast (above; pragmas do not
++	# override it) fuses them into FMAs on targets that have one (ARM64 always): one rounding
++	# instead of two.
++	set_source_files_properties(FPU.cpp VUops.cpp PROPERTIES COMPILE_OPTIONS "-ffp-contract=off")
++endif()
++
+ if(USE_LINKED_FFMPEG)
+ 	target_compile_definitions(PCSX2_FLAGS INTERFACE USE_LINKED_FFMPEG)
+ 	target_link_libraries(PCSX2_FLAGS INTERFACE FFMPEG::avcodec FFMPEG::avformat FFMPEG::avutil FFMPEG::swscale FFMPEG::swresample)
+diff --git a/pcsx2/FPU.cpp b/pcsx2/FPU.cpp
+index f4b2a0b3..fa040f80 100644
+--- a/pcsx2/FPU.cpp
++++ b/pcsx2/FPU.cpp
+@@ -5,6 +5,8 @@
+ 
+ #include <cmath>
+ 
++// Built without -ffp-contract (CMakeLists.txt): the EE FPU rounds every product and sum on its own.
++
+ // Helper Macros
+ //****************************************************************
+ 
+@@ -182,19 +184,61 @@ float fpuDouble(u32 f)
+ 	}
+ }
+ 
++/*	The EE FPU's adder keeps no guard bits to the right of the mantissa: the smaller operand loses
++	its low (|exponent difference| - 1) bits, and beyond 24 only its sign is left. Same masking as
++	the recompilers (x86 FPU_ADD_SUB, arm64 fpuEmitGuardedAddSub), so the interpreter they fall
++	back to gives the same answers. Needs proper testing against games.
++*/
++static __fi void fpuGuardMask(u32& a, u32& b)
++{
++	const s32 diff = static_cast<s32>((a >> 23) & 0xFF) - static_cast<s32>((b >> 23) & 0xFF);
++	if (diff >= 25)
++		b &= 0x80000000;
++	else if (diff >= 2)
++		b &= 0xffffffffu << (diff - 1);
++	else if (diff <= -25)
++		a &= 0x80000000;
++	else if (diff <= -2)
++		a &= 0xffffffffu << (-diff - 1);
++}
++
++static __fi float fpuAddSubGuarded(u32 s, u32 t, bool issub)
++{
++	FPRreg a, b;
++	a.f = fpuDouble(s);
++	b.f = fpuDouble(t);
++	fpuGuardMask(a.UL, b.UL);
++	return issub ? (a.f - b.f) : (a.f + b.f);
++}
++
++/*	DIV.S, SQRT.S and RSQRT.S compute under EmuConfig.Cpu.FPUDivFPCR (round to nearest by default,
++	GameDB eeDivRoundMode), as the arm64 recompiler does; the other ops run under FPUFPCR. The x86
++	recompiler agrees on DIV.S and, with the default settings, on SQRT.S (it always rounds to
++	nearest there). Needs proper testing against games.
++*/
++#define FPU_DIV_ROUNDING() const FPControlRegisterBackup fpu_div_fpcr(EmuConfig.Cpu.FPUDivFPCR)
++
++// The product as the EE's multiplier hands it to the adder: rounded to a single on its own.
++static __fi u32 fpuMulBits(u32 s, u32 t)
++{
++	FPRreg p;
++	p.f = fpuDouble(s) * fpuDouble(t);
++	return p.UL;
++}
++
+ void ABS_S() {
+ 	_FdValUl_ = _FsValUl_ & 0x7fffffff;
+ 	clearFPUFlags( FPUflagO | FPUflagU );
+ }
+ 
+ void ADD_S() {
+-	_FdValf_  = fpuDouble( _FsValUl_ ) + fpuDouble( _FtValUl_ );
++	_FdValf_  = fpuAddSubGuarded( _FsValUl_, _FtValUl_, false );
+ 	if (checkOverflow( _FdValUl_, FPUflagO | FPUflagSO)) return;
+ 	checkUnderflow( _FdValUl_, FPUflagU | FPUflagSU);
+ }
+ 
+ void ADDA_S() {
+-	_FAValf_  = fpuDouble( _FsValUl_ ) + fpuDouble( _FtValUl_ );
++	_FAValf_  = fpuAddSubGuarded( _FsValUl_, _FtValUl_, false );
+ 	if (checkOverflow( _FAValUl_, FPUflagO | FPUflagSO)) return;
+ 	checkUnderflow( _FAValUl_, FPUflagU | FPUflagSU);
+ }
+@@ -256,8 +300,13 @@ void CVT_W() {
+ }
+ 
+ void DIV_S() {
++	// Like SQRT.S/RSQRT.S, and like both recompilers, DIV.S clears the I and D cause flags first.
++	clearFPUFlags(FPUflagI | FPUflagD);
+ 	if (checkDivideByZero( _FdValUl_, _FtValUl_, _FsValUl_, FPUflagD | FPUflagSD, FPUflagI | FPUflagSI)) return;
+-	_FdValf_ = fpuDouble( _FsValUl_ ) / fpuDouble( _FtValUl_ );
++	{
++		FPU_DIV_ROUNDING();
++		_FdValf_ = fpuDouble( _FsValUl_ ) / fpuDouble( _FtValUl_ );
++	}
+ 	if (checkOverflow( _FdValUl_, 0)) return;
+ 	checkUnderflow( _FdValUl_, 0);
+ }
+@@ -267,15 +316,13 @@ void DIV_S() {
+ 	method provides a similar outcome and is faster. (cottonvibes)
+ */
+ void MADD_S() {
+-	FPRreg temp;
+-	temp.f = fpuDouble( _FsValUl_ ) * fpuDouble( _FtValUl_ );
+-	_FdValf_  = fpuDouble( _FAValUl_ ) + fpuDouble( temp.UL );
++	_FdValf_  = fpuAddSubGuarded( _FAValUl_, fpuMulBits( _FsValUl_, _FtValUl_ ), false );
+ 	if (checkOverflow( _FdValUl_, FPUflagO | FPUflagSO)) return;
+ 	checkUnderflow( _FdValUl_, FPUflagU | FPUflagSU);
+ }
+ 
+ void MADDA_S() {
+-	_FAValf_ += fpuDouble( _FsValUl_ ) * fpuDouble( _FtValUl_ );
++	_FAValf_  = fpuAddSubGuarded( _FAValUl_, fpuMulBits( _FsValUl_, _FtValUl_ ), false );
+ 	if (checkOverflow( _FAValUl_, FPUflagO | FPUflagSO)) return;
+ 	checkUnderflow( _FAValUl_, FPUflagU | FPUflagSU);
+ }
+@@ -300,15 +347,13 @@ void MOV_S() {
+ }
+ 
+ void MSUB_S() {
+-	FPRreg temp;
+-	temp.f = fpuDouble( _FsValUl_ ) * fpuDouble( _FtValUl_ );
+-	_FdValf_  = fpuDouble( _FAValUl_ ) - fpuDouble( temp.UL );
++	_FdValf_  = fpuAddSubGuarded( _FAValUl_, fpuMulBits( _FsValUl_, _FtValUl_ ), true );
+ 	if (checkOverflow( _FdValUl_, FPUflagO | FPUflagSO)) return;
+ 	checkUnderflow( _FdValUl_, FPUflagU | FPUflagSU);
+ }
+ 
+ void MSUBA_S() {
+-	_FAValf_ -= fpuDouble( _FsValUl_ ) * fpuDouble( _FtValUl_ );
++	_FAValf_  = fpuAddSubGuarded( _FAValUl_, fpuMulBits( _FsValUl_, _FtValUl_ ), true );
+ 	if (checkOverflow( _FAValUl_, FPUflagO | FPUflagSO)) return;
+ 	checkUnderflow( _FAValUl_, FPUflagU | FPUflagSU);
+ }
+@@ -351,6 +396,7 @@ void RSQRT_S() {
+ 	}
+ 	else
+ 	{
++		FPU_DIV_ROUNDING();
+ 		_FdValf_ = fpuDouble( _FsValUl_ ) / sqrt( fabs( fpuDouble( _FtValUl_ ) ) );
+ 	}
+ 
+@@ -367,17 +413,20 @@ void SQRT_S() {
+ 	if ( ( _FtValUl_ & 0x7F800000 ) == 0 ) // If Ft = +/-0
+ 		_FdValUl_ = 0; // result is 0
+ 	else
++	{
++		FPU_DIV_ROUNDING();
+ 		_FdValf_ = sqrt( fabs( fpuDouble( _FtValUl_ ) ) );
++	}
+ }
+ 
+ void SUB_S() {
+-	_FdValf_  = fpuDouble( _FsValUl_ ) - fpuDouble( _FtValUl_ );
++	_FdValf_  = fpuAddSubGuarded( _FsValUl_, _FtValUl_, true );
+ 	if (checkOverflow( _FdValUl_, FPUflagO | FPUflagSO)) return;
+ 	checkUnderflow( _FdValUl_, FPUflagU | FPUflagSU);
+ }
+ 
+ void SUBA_S() {
+-	_FAValf_  = fpuDouble( _FsValUl_ ) - fpuDouble( _FtValUl_ );
++	_FAValf_  = fpuAddSubGuarded( _FsValUl_, _FtValUl_, true );
+ 	if (checkOverflow( _FAValUl_, FPUflagO | FPUflagSO)) return;
+ 	checkUnderflow( _FAValUl_, FPUflagU | FPUflagSU);
+ }
+diff --git a/pcsx2/VUops.cpp b/pcsx2/VUops.cpp
+index 617532c4..c2c41c97 100644
+--- a/pcsx2/VUops.cpp
++++ b/pcsx2/VUops.cpp
+@@ -8,6 +8,9 @@
+ #include "MTVU.h"
+ 
+ #include <cmath>
++
++// Built without -ffp-contract (CMakeLists.txt): the VUs round every product and sum on their own.
++
+ u32 laststall = 0;
+ //Lower/Upper instructions can use that..
+ #define _Ft_ ((VU->code >> 16) & 0x1F)  // The rt part of the instruction register
+-- 
+2.56.1
+

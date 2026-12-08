@@ -69,12 +69,14 @@ for vu in 1 0; do
   VU_HARNESS_LEN=2 VU_HARNESS_OPS=fmac run float 600 11 16 || true
 done
 VU_HARNESS_VU=1 run efu 200 5 || true
-# COP2 em modo macro (JIT do EE + iCOP2 × interpretador do EE): até 1% de programas divergentes,
-# todos de arredondamento acumulado nas cadeias de FMAC.
-VU_HARNESS_MAX_FAIL=4 run cop2 400 8 16 || st=1
-# FPU (COP1) pelo JIT do EE (iFPU do ARMSX2) × interpretador do EE: até ~1% de programas divergentes,
-# todos de arredondamento (o JIT emula os guard bits do ADD/SUB como o JIT x86; cancelamentos em
-# SUB/MSUBA ampliam essa diferença de 1 ULP).
-VU_HARNESS_MAX_FAIL=10 run fpu 1000 1 2 || st=1
+# COP2 em modo macro (JIT do EE + iCOP2 × interpretador do EE) e FPU (JIT do EE + iFPU ×
+# interpretador do EE): bit a bit, tolerância 0. Os interpretadores são compilados sem
+# -ffp-contract (FPU.cpp, VUops.cpp) e o da FPU aplica os guard bits e o FPUDivFPCR como os JITs.
+# Os flags de status/MAC do VU no cop2 só informam (modelos diferentes).
+run cop2 400 8 0 || st=1
+run fpu 1000 1 0 || st=1
+run fpu 1000 7 0 || st=1
+# Operandos especiais (expoente 255, NaN, denormais, flags lidos por CFC1): só informa.
+VU_HARNESS_HAZARDS=1 run fpu 500 3 0 || true
 echo "Suíte de aceite: $([ $st = 0 ] && echo PASSOU || echo FALHOU)"
 exit $st

@@ -948,6 +948,7 @@ namespace
 		Rng r(seed);
 		EeSnap start, jit, interp;
 		u32 hard = 0, soft = 0, flags = 0, hangs = 0, maxUlp = 0;
+		u32 fcrOnlyInt[32] = {}, fcrOnlyRec[32] = {}; // bits do FCR31 ligados só num dos lados
 		const char* onlyEnv = std::getenv("VU_HARNESS_ONLY");
 		const long only = onlyEnv ? std::strtol(onlyEnv, nullptr, 0) : -1;
 		for (u32 n = 0; n < count; n++)
@@ -1069,7 +1070,19 @@ namespace
 					Note(d, "FCR31", 31, interp.fpu.fcr31, jit.fpu.fcr31);
 				}
 				else
+				{
 					d.flags++;
+					for (int b = 0; b < 32; b++)
+						if (((interp.fpu.fcr31 ^ jit.fpu.fcr31) >> b) & 1)
+						{
+							if ((interp.fpu.fcr31 >> b) & 1)
+								fcrOnlyInt[b]++;
+							else
+								fcrOnlyRec[b]++;
+						}
+					if (g_listAll)
+						std::printf("    FCR31 int=%08x rec=%08x (só flags)\n", interp.fpu.fcr31, jit.fpu.fcr31);
+				}
 			}
 			for (u32 i = 0; i < kEeDataSize / 4; i++)
 			{
@@ -1110,6 +1123,14 @@ namespace
 		std::printf("RESUMO modo=%s programas=%u semente=%" PRIu64 " tolerancia=%u ULP: divergentes=%u, "
 					"so-arredondamento=%u (max %u ULP), flags-diferentes=%u, sem chegar ao fim=%u\n",
 			fpuMode ? "fpu" : "cop2", count, seed, ulpTol, hard, soft, maxUlp, flags, hangs);
+		if (fpuMode)
+		{
+			static const char* const names[32] = {nullptr, nullptr, nullptr, "SU", "SO", "SD", "SI", nullptr, nullptr, nullptr,
+				nullptr, nullptr, nullptr, nullptr, "U", "O", "D", "I", nullptr, nullptr, nullptr, nullptr, nullptr, "C"};
+			for (int b = 0; b < 32; b++)
+				if (fcrOnlyInt[b] || fcrOnlyRec[b])
+					std::printf("  FCR31 bit %d (%s): só no interpretador=%u, só no JIT=%u\n", b, names[b] ? names[b] : "?", fcrOnlyInt[b], fcrOnlyRec[b]);
+		}
 		// Cadeias longas de FMAC acumulam diferenças de arredondamento além de qualquer tolerância em
 		// ULP: VU_HARNESS_MAX_FAIL aceita até N programas divergentes.
 		const char* maxFail = std::getenv("VU_HARNESS_MAX_FAIL");
