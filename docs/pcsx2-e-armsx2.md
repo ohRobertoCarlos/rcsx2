@@ -54,6 +54,7 @@ precisa:
 | 0017 | Aviso de controle sem mapeamento opcional | O app entrega o estado do controle direto ao núcleo |
 | 0018 | Notas do porte atualizadas | Só documentação (`ARMSX2-PORT.md`) |
 | 0019 | Nome RCSX2 nos comentários e na macro do harness | Troca do nome antigo (EmberSX) |
+| 0020 | JIT da FPU (iFPU do ARMSX2, caminho de precisão simples) | A FPU (COP1) era interpretada; corrige também o LWC1/SWC1 no modo Full e a troca do delay slot do BC1 |
 
 ## O que veio do ARMSX2
 
@@ -70,11 +71,19 @@ técnicas em `core/pcsx2/arm64/ARMSX2-PORT.md`.
 - **Modelos numéricos que o JIT chama:** `pcsx2/EeFpuModel.cpp` e `pcsx2/VuEfuModel.cpp`, extraídos do
   interpretador do ARMSX2 para arquivos próprios. O interpretador do upstream não mudou.
 - **COP2 macro:** `iCOP2-arm64.cpp`.
+- **FPU (COP1):** `iFPU-arm64.cpp`, o caminho de precisão simples (modos de clamp 0 a 2, o padrão).
+  Adaptado ao upstream: só o FCR31 (`fpuRegs.fcr31`; o FCR0 é a constante `FPU_REVISION`) e guard bits
+  sempre ligados, como no JIT x86. No modo "Full" (gamedb `eeClampMode: 3`) as contas chamam o
+  interpretador; movimentos, LWC1/SWC1, conversões, CFC1/CTC1 e BC1 continuam no JIT.
 - **Vulkan (ideias, reescritas no código do upstream):** descriptor sets sem push descriptors e blend
   sem dual-source.
 
 **Não foi trazido** (fica no interpretador ou desligado):
-- o JIT da FPU (`iFPU-arm64`/`iFPUd`), que exige o formato de registradores de ponto flutuante do ARMSX2;
+- o nível de precisão dupla da FPU (`iFPUd-arm64`, modo "Full"), que exige o formato de FPR do ARMSX2
+  (slots de 64 bits realocados, `EeFpuFormat.h`); no upstream os FPRs têm 32 bits. Os helpers de slot
+  (`armEeFprSlotReg` e vizinhos, `iR5900-arm64.h`) ficam fixos no formato de 32 bits
+  (`kEeFprSlotsRelocated = false`): antes, no modo Full, o LWC1 do JIT gravava 64 bits e pisava no FPR
+  seguinte;
 - o "exact mode" e o compilador antecipado de VU (vu-aot);
 - o driver Vulkan próprio para Mali (`malisx2`);
 - mudanças do ARMSX2 em arquivos comuns que só servem a testes ou desempenho.
@@ -87,6 +96,7 @@ Ao portar mais código do ARMSX2, procure sempre suposições escondidas:
 - **Layout de estruturas:**
   - a memória do VU1 logo depois dos registradores dos VUs (`VuStateStore`, `kVU1MemFromState`);
   - `EeCop2RecState` dentro do `cpuRegistersPack`;
+  - o formato dos FPRs (32 bits no upstream, slot de 64 bits no ARMSX2; ver `kEeFprSlotsRelocated`);
   - campos do anel de call-ret do EE.
 - **Mudanças do ARMSX2 em arquivos comuns:** compare com `git -C core diff HEAD armsx2/master -- <arquivo>`.
 

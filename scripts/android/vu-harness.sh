@@ -3,7 +3,7 @@
 # Pré-requisitos: scripts/android/build-core.sh já rodado (usa as bibliotecas estáticas do core) e
 # o qemu de modo usuário instalado (Arch/Manjaro: sudo pacman -S qemu-user-static).
 # Uso: scripts/android/vu-harness.sh [modo] [programas] [semente] [tolerância-ULP]
-#      modos: self | int | float | mix   (sem argumentos: roda os quatro)
+#      modos: self | int | float | mix | efu | cop2 | fpu   (sem argumentos: suíte de aceite)
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -56,8 +56,8 @@ if [ $# -gt 0 ]; then
   exit $?
 fi
 
-# Suíte de aceite (sem argumentos). Reprovam: self, int (exato) e div (até 2 ULP) nos dois VUs, e
-# cop2 (COP2 macro pelo JIT do EE).
+# Suíte de aceite (sem argumentos). Reprovam: self, int (exato) e div (até 2 ULP) nos dois VUs,
+# cop2 (COP2 macro pelo JIT do EE) e fpu (COP1 pelo JIT do EE).
 # Só informam: FMAC por operação (o ARMSX2 modela o multiplicador do console; MADD/MSUB com
 # cancelamento chegam a ~9 ULP; NaN/overflow têm semântica diferente) e EFU contra o modelo.
 st=0
@@ -72,5 +72,9 @@ VU_HARNESS_VU=1 run efu 200 5 || true
 # COP2 em modo macro (JIT do EE + iCOP2 × interpretador do EE): até 1% de programas divergentes,
 # todos de arredondamento acumulado nas cadeias de FMAC.
 VU_HARNESS_MAX_FAIL=4 run cop2 400 8 16 || st=1
+# FPU (COP1) pelo JIT do EE (iFPU do ARMSX2) × interpretador do EE: até ~1% de programas divergentes,
+# todos de arredondamento (o JIT emula os guard bits do ADD/SUB como o JIT x86; cancelamentos em
+# SUB/MSUBA ampliam essa diferença de 1 ULP).
+VU_HARNESS_MAX_FAIL=10 run fpu 1000 1 2 || st=1
 echo "Suíte de aceite: $([ $st = 0 ] && echo PASSOU || echo FALHOU)"
 exit $st

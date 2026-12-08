@@ -9,8 +9,8 @@ seus próprios discos.
 
 ## Estado
 
-- O núcleo do PCSX2 roda com JIT ARM64 na CPU principal (EE), no IOP, nos VUs (microVU) e no COP2.
-  A FPU ainda é interpretada.
+- O núcleo do PCSX2 roda com JIT ARM64 na CPU principal (EE), na FPU, no IOP, nos VUs (microVU) e no
+  COP2. Jogos que o banco de dados marca com o modo "Full" da FPU usam o interpretador nas contas da FPU.
 - **Vídeo:** Vulkan por hardware (com upscaling) ou por software. Inclui correções para GPUs Mali, que não
   têm push descriptors nem dual-source blending.
 - **Desempenho:** o jogo de teste (SLUS-21358) roda a 100% em batalha num aparelho de entrada (Galaxy A03,

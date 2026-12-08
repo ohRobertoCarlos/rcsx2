@@ -126,7 +126,7 @@ Para traduzir os endereços de um crash nativo, use a `libcore.so` **não-stripp
 | --- | --- | --- |
 | Núcleo demo no PC | `./tests/host/run.sh` | Memory card, save state, disco, BIOS, display (rápido; rode sempre) |
 | Kotlin na JVM | `./gradlew testDebugUnitTest` | Lógica pura do app (`app/src/test/`): comparação de versões e texto das novidades |
-| Harness diferencial | `scripts/android/vu-harness.sh` (~45 min) | Interpretador × JIT: VU0, VU1 e COP2 macro pelo JIT do EE, via qemu-aarch64 |
+| Harness diferencial | `scripts/android/vu-harness.sh` (~45 min) | Interpretador × JIT: VU0, VU1, COP2 macro e FPU (COP1) pelo JIT do EE, via qemu-aarch64 |
 | No aparelho (só no build de debug) | Configurações → Avançado → Diagnóstico | Autoteste da ponte, BIOS sozinho, bisseção do JIT do EE |
 
 Opções do harness (variáveis de ambiente):
@@ -134,7 +134,10 @@ Opções do harness (variáveis de ambiente):
 - `VU_HARNESS_OPS=fmac,div,efu`: famílias de instruções;
 - `VU_HARNESS_ONLY=<n>`: detalha um programa;
 - `VU_HARNESS_PROG=...`: roda um programa fixo;
-- `VU_HARNESS_HAZARDS=1`: inclui as diferenças de modelo conhecidas.
+- `VU_HARNESS_HAZARDS=1`: inclui as diferenças de modelo conhecidas (no modo `fpu`: operandos com
+  expoente 255/NaN/denormais, flags O/U/D/I lidos por CFC1, inteiro do CVT.W relido como float).
+
+Um modo só: `scripts/android/vu-harness.sh fpu 1000 1 2` (modo, programas, semente, tolerância em ULP).
 
 Detalhes em `CLAUDE.md`.
 

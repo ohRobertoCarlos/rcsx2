@@ -7,8 +7,8 @@ no core, Vulkan, AAudio. O histórico por marcos está em `docs/historico-de-con
 ## Estado
 - App completo (biblioteca, BIOS, qualidade, formato de tela, memory cards, save states, controles
   remapeáveis e editáveis, menu de pausa, privacidade/telemetria opcional) sobre o núcleo PCSX2.
-- Núcleo: PCSX2 upstream + 19 patches no fork; JIT ARM64 (do ARMSX2) no EE, IOP, VU0/VU1 (microVU) e
-  COP2; FPU interpretada. O `DemoCore` só é usado se o APK for gerado sem a `libcore.so`.
+- Núcleo: PCSX2 upstream + 20 patches no fork; JIT ARM64 (do ARMSX2) no EE, FPU (exceto modo Full),
+  IOP, VU0/VU1 (microVU) e COP2. O `DemoCore` só é usado se o APK for gerado sem a `libcore.so`.
 - Núcleo no submódulo `core/` (raso): fork `ohRobertoCarlos/pcsx2`, branch `android-port`. Envie
   primeiro o submódulo (`git -C core push origin android-port`), depois o repositório principal.
 - PCSX2 upstream no ARM64 só tinha o dynarec do VIF e o unpack em NEON; os recompiladores de
@@ -183,8 +183,22 @@ EE) foram validados.
   (`arm64/iFPU-fallback-arm64.cpp`). `recEeExecuteBlock` também existe no Android (harness).
 - App: Configurações → Avançado → "Unidades vetoriais": Interpretados / JIT só no VU1 / JIT VU0+VU1 /
   JIT + MTVU (padrão), aplicado no boot (`Ps2Core.setVuMode`). Serve de bisseção se o 3D sair errado.
-- Validado no aparelho (Galaxy A03): imagem correta e 100% com JIT + MTVU. Falta: FPU em JIT (exige o
-  formato de FPR do ARMSX2; o perfil não justificou até agora).
+- Validado no aparelho (Galaxy A03): imagem correta e 100% com JIT + MTVU.
+
+## FPU em JIT (patch 0020)
+- `arm64/iFPU-arm64.cpp` do ARMSX2, só o caminho de precisão simples (clamp 0-2, o padrão). Adaptações:
+  `fpuRegs.fcr31` no lugar de `fprc[31]`, FCR0 = `FPU_REVISION`, `CHECK_FPU_GUARDED` fixo em 1 (como o
+  `FPU_CORRECT_ADD_SUB` do x86). Modo Full (`eeClampMode: 3`): as contas chamam o interpretador
+  (`recFpuFullModeInterp`); o `iFPUd` do ARMSX2 exige FPRs de 64 bits.
+- `kEeFprSlotsRelocated = false` (iR5900-arm64.h): os helpers de slot e o LWC1 nunca usam o formato
+  realocado (antes, no modo Full, o LWC1 do JIT gravava 64 bits num FPR de 32).
+- `TrySwapDelaySlot`: C.F e CTC1 não vão mais para antes do BC1 (o x86 do upstream tem o mesmo erro com C.F).
+- Harness `fpu` (`tests/arm64`): ~1% de programas divergentes, todos arredondamento (≤72 ULP em
+  SUB/MSUBA com cancelamento: o JIT aplica guard bits, o interpretador do upstream não). Diferenças de
+  modelo excluídas do modo padrão: flags I/D (o DIV do JIT limpa antes, como o x86 e o console),
+  expoente 255 (o JIT trata como número, ex. SQRT), NaN, bits inteiros relidos como float.
+- Bisseção no aparelho: grupo `fpu` do fallback (Diagnóstico) põe COP1 + LWC1/SWC1 no interpretador.
+- Ainda não medido no aparelho (ganho e imagem).
 
 ## Validação sem aparelho
 - O usuário não tem mais o S25. O emulador Android do SDK (AVD x86_64 com tradução ARM) cai nesta

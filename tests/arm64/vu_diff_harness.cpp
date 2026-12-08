@@ -10,6 +10,8 @@
 //         int    — só operações inteiras, de memória, cópia e desvio: tudo tem de bater exatamente
 //         float  — operações de ponto flutuante (FMAC, DIV/SQRT, EFU) sem desvios
 //         mix    — tudo junto
+//         cop2   — EE com COP2 em modo macro: JIT do EE (+ iCOP2) × interpretador do EE
+//         fpu    — EE com a FPU (COP1): JIT do EE (+ iFPU) × interpretador do EE
 // Saída: uma linha por programa divergente (com o programa em hex) e um resumo. Código de saída 0
 // quando não há divergência acima da tolerância.
 
@@ -776,9 +778,129 @@ namespace
 		}
 	}
 
+	// ------------------------------------------------------------------ modo "fpu" (COP1 do EE)
+	// Programas com a FPU do EE (COP1): aritmética e ACC, DIV/SQRT/RSQRT, MAX/MIN, comparações com
+	// BC1 logo depois, MFC1/MTC1/CFC1/CTC1, CVT.S/CVT.W e LWC1/SWC1. Rodam no JIT do EE (iFPU do
+	// ARMSX2) e no interpretador do upstream.
+	// No modo padrão o f31 é o destino exclusivo do CVT.W (um inteiro): nenhuma operação de float o
+	// lê, e os bits só aparecem na comparação final. Ler um inteiro como float, como fazer ADDU/OR de
+	// bits de float, gera NaN e expoente 255, em que o JIT segue o console (expoente 255 é um número
+	// comum) e o interpretador do upstream não. Isso fica para o modo completo (VU_HARNESS_HAZARDS).
+	bool FpuFull() { return std::getenv("VU_HARNESS_HAZARDS") != nullptr; }
+	u32 Fr(Rng& r) { return FpuFull() ? r.below(32) : r.below(31); }
+	u32 FrDst(Rng& r) { return r.below(31); }
+	u32 CopS(u32 funct, u32 fd, u32 fs, u32 ft) { return 0x46000000u | (ft << 16) | (fs << 11) | (fd << 6) | funct; }
+
+	// Uma instrução sem desvio (pode ir num delay slot); `extra` recebe a instrução que a completa.
+	u32 GenFpuPlain(Rng& r, std::vector<u32>& extra)
+	{
+		const bool full = FpuFull();
+		switch (r.below(full ? 24 : 19))
+		{
+			case 0: case 1: case 2: case 3: // ADD SUB MUL
+			{
+				static const u32 fn[] = {0x00, 0x01, 0x02};
+				return CopS(fn[r.below(3)], FrDst(r), Fr(r), Fr(r));
+			}
+			case 4: case 5: // ADDA SUBA MULA MADD MSUB MADDA MSUBA
+			{
+				static const u32 fn[] = {0x18, 0x19, 0x1A, 0x1C, 0x1D, 0x1E, 0x1F};
+				return CopS(fn[r.below(7)], FrDst(r), Fr(r), Fr(r));
+			}
+			case 6: // DIV
+				return CopS(0x03, FrDst(r), Fr(r), Fr(r));
+			case 7: // SQRT (fs não usado) / RSQRT
+				return r.chance(50) ? CopS(0x04, FrDst(r), 0, Fr(r)) : CopS(0x16, FrDst(r), Fr(r), Fr(r));
+			case 8: // ABS MOV NEG
+			{
+				static const u32 fn[] = {0x05, 0x06, 0x07};
+				return CopS(fn[r.below(3)], FrDst(r), Fr(r), 0);
+			}
+			case 9: // MAX MIN
+				return CopS(r.chance(50) ? 0x28 : 0x29, FrDst(r), Fr(r), Fr(r));
+			case 10: // C.F C.EQ C.LT C.LE
+			{
+				static const u32 fn[] = {0x30, 0x32, 0x34, 0x36};
+				return CopS(fn[r.below(4)], 0, Fr(r), Fr(r));
+			}
+			case 11: // CVT.W
+				return CopS(0x24, full ? r.below(32) : 31, Fr(r), 0);
+			case 12: // CVT.S (lê qualquer FPR, inclusive o inteiro do CVT.W)
+				return 0x46800000u | (r.below(32) << 11) | (FrDst(r) << 6) | 0x20;
+			case 13: case 14: // MTC1 / MFC1
+				if (r.chance(50))
+					return 0x44800000u | (EeGpr(r) << 16) | (FrDst(r) << 11);
+				return 0x44000000u | (EeGpr(r) << 16) | (Fr(r) << 11);
+			case 15: // CFC1 (FCR0 ou FCR31)
+			{
+				const u32 rt = EeGpr(r);
+				const bool fcr31 = r.chance(70);
+				// Só o bit C no modo padrão: os flags O/U/D/I seguem modelos diferentes (o DIV do JIT,
+				// como o do x86 e o console, limpa I/D antes de dividir; o interpretador do upstream não).
+				if (fcr31 && !full)
+				{
+					extra.push_back((rt << 16) | (rt << 11) | (23u << 6) | 0x02); // srl rt, rt, 23
+					extra.push_back(0x30000000u | (rt << 21) | (rt << 16) | 1);  // andi rt, rt, 1
+				}
+				return 0x44400000u | (rt << 16) | ((fcr31 ? 31u : 0u) << 11);
+			}
+			case 16: // CTC1 FCR31 (no modo padrão de um GPR que só tem o bit C ou nada)
+				return 0x44C00000u | (EeGpr(r) << 16) | (31u << 11);
+			case 17: case 18: // LWC1 / SWC1
+				if (r.chance(50))
+					return 0xC4000000u | (kEeBaseReg << 21) | (FrDst(r) << 16) | (r.below(kEeDataSize / 4) * 4);
+				return 0xE4000000u | (kEeBaseReg << 21) | (Fr(r) << 16) | (r.below(kEeDataSize / 4) * 4);
+			default: // ADDU / OR entre GPRs (só no modo completo)
+			{
+				static const u32 fn[] = {0x21, 0x25};
+				return (EeGpr(r) << 21) | (EeGpr(r) << 16) | (EeGpr(r) << 11) | fn[r.below(2)];
+			}
+		}
+	}
+
+	// Programa do modo fpu: às vezes uma comparação seguida de BC1F/BC1T/BC1FL/BC1TL para frente.
+	std::vector<u32> GenFpuProgram(Rng& r)
+	{
+		std::vector<u32> prog;
+		std::vector<u32> extra;
+		const u32 len = 4 + r.below(40);
+		auto plain = [&](bool delaySlot) {
+			extra.clear();
+			u32 w;
+			do
+			{
+				extra.clear();
+				w = GenFpuPlain(r, extra);
+			} while (delaySlot && !extra.empty()); // o delay slot é uma instrução só
+			prog.push_back(w);
+			prog.insert(prog.end(), extra.begin(), extra.end());
+			return 1 + extra.size();
+		};
+		while (prog.size() < len)
+		{
+			if (r.chance(10) && prog.size() + 6 < len)
+			{
+				static const u32 fn[] = {0x30, 0x32, 0x34, 0x36};
+				prog.push_back(CopS(fn[r.below(4)], 0, Fr(r), Fr(r)));
+				const size_t br = prog.size();
+				prog.push_back(0x45000000u | (r.below(4) << 16));
+				plain(true); // delay slot
+				const u32 skip = 1 + r.below(3);
+				for (u32 i = 0; i < skip; i++)
+					plain(false);
+				// Destino: logo depois das instruções puladas (offset relativo ao delay slot).
+				prog[br] |= static_cast<u32>(prog.size() - (br + 1));
+			}
+			else
+				plain(false);
+		}
+		return prog;
+	}
+
 	struct EeSnap
 	{
 		cpuRegisters cpu;
+		fpuRegisters fpu;
 		Snapshot vu;
 		std::unique_ptr<u8[]> data{new u8[kEeDataSize]};
 	};
@@ -786,6 +908,7 @@ namespace
 	void EeSave(EeSnap& s)
 	{
 		std::memcpy(static_cast<void*>(&s.cpu), &cpuRegs, sizeof(cpuRegs));
+		std::memcpy(static_cast<void*>(&s.fpu), &fpuRegs, sizeof(fpuRegs));
 		Save(s.vu);
 		std::memcpy(s.data.get(), eeMem->Main + kEeDataAddr, kEeDataSize);
 	}
@@ -793,11 +916,12 @@ namespace
 	void EeRestore(const EeSnap& s)
 	{
 		std::memcpy(static_cast<void*>(&cpuRegs), &s.cpu, sizeof(cpuRegs));
+		std::memcpy(static_cast<void*>(&fpuRegs), &s.fpu, sizeof(fpuRegs));
 		Restore(s.vu);
 		std::memcpy(eeMem->Main + kEeDataAddr, s.data.get(), kEeDataSize);
 	}
 
-	int RunCop2Check(u32 count, u64 seed, u32 ulpTol)
+	int RunCop2Check(u32 count, u64 seed, u32 ulpTol, bool fpuMode = false)
 	{
 		// Ambiente do EE, como o RecompilerTestEnvironment do ARMSX2.
 		intCpu.Reserve();
@@ -828,9 +952,9 @@ namespace
 		const long only = onlyEnv ? std::strtol(onlyEnv, nullptr, 0) : -1;
 		for (u32 n = 0; n < count; n++)
 		{
-			std::vector<u32> prog(4 + r.below(40));
+			std::vector<u32> prog = fpuMode ? GenFpuProgram(r) : std::vector<u32>(4 + r.below(40));
 			const bool full = std::getenv("VU_HARNESS_HAZARDS") != nullptr;
-			for (size_t i = 0; i < prog.size(); i++)
+			for (size_t i = 0; !fpuMode && i < prog.size(); i++)
 			{
 				prog[i] = GenCop2Instr(r);
 				// Q lido logo depois de DIV/SQRT/RSQRT depende do modelo de latência de cada motor:
@@ -855,6 +979,14 @@ namespace
 			cpuRegs.nextEventCycle = cpuRegs.cycle + 0x7FFFFFFF;
 			RandomState(r);
 			VUX.VI[REG_VPU_STAT].UL = 0;
+			if (fpuMode) // só aqui: no cop2 a sequência aleatória continua a de antes
+			{
+				for (int i = 0; i < 32; i++)
+					fpuRegs.fpr[i].UL = (r.chance(90) || !full) ? RandomFloat(r) : r.next();
+				fpuRegs.ACC.UL = RandomFloat(r);
+				fpuRegs.ACCflag = 0;
+				fpuRegs.fcr31 = r.chance(50) ? 0x00800000u : 0u; // só o bit C; os flags começam limpos
+			}
 			for (u32 i = 0; i < kEeDataSize / 4; i++)
 			{
 				const u32 v = (r.chance(50) || !std::getenv("VU_HARNESS_HAZARDS")) ? RandomFloat(r) : r.next();
@@ -911,6 +1043,34 @@ namespace
 						Note(d, "GPR", i * 4 + j, a, b);
 					}
 				}
+			for (int i = 0; i < 33; i++)
+			{
+				const u32 a = i < 32 ? interp.fpu.fpr[i].UL : interp.fpu.ACC.UL;
+				const u32 b = i < 32 ? jit.fpu.fpr[i].UL : jit.fpu.ACC.UL;
+				const u32 u = UlpDiff(a, b);
+				if (u == 0)
+					continue;
+				d.maxUlp = std::max(d.maxUlp, u);
+				if (u <= ulpTol)
+					d.soft++;
+				else
+				{
+					d.hard++;
+					Note(d, i < 32 ? "FPR" : "ACC", i, a, b);
+				}
+			}
+			if (interp.fpu.fcr31 != jit.fpu.fcr31)
+			{
+				// Bit C é resultado de comparação: tem de bater. Os flags O/U/D/I (e os "sticky")
+				// só informam, como os flags do VU.
+				if ((interp.fpu.fcr31 ^ jit.fpu.fcr31) & 0x00800000u)
+				{
+					d.hard++;
+					Note(d, "FCR31", 31, interp.fpu.fcr31, jit.fpu.fcr31);
+				}
+				else
+					d.flags++;
+			}
 			for (u32 i = 0; i < kEeDataSize / 4; i++)
 			{
 				u32 a, b;
@@ -947,9 +1107,9 @@ namespace
 				}
 			}
 		}
-		std::printf("RESUMO modo=cop2 programas=%u semente=%" PRIu64 " tolerancia=%u ULP: divergentes=%u, "
+		std::printf("RESUMO modo=%s programas=%u semente=%" PRIu64 " tolerancia=%u ULP: divergentes=%u, "
 					"so-arredondamento=%u (max %u ULP), flags-diferentes=%u, sem chegar ao fim=%u\n",
-			count, seed, ulpTol, hard, soft, maxUlp, flags, hangs);
+			fpuMode ? "fpu" : "cop2", count, seed, ulpTol, hard, soft, maxUlp, flags, hangs);
 		// Cadeias longas de FMAC acumulam diferenças de arredondamento além de qualquer tolerância em
 		// ULP: VU_HARNESS_MAX_FAIL aceita até N programas divergentes.
 		const char* maxFail = std::getenv("VU_HARNESS_MAX_FAIL");
@@ -994,13 +1154,13 @@ int main(int argc, char** argv)
 	CpuMicroVU0.Reset();
 	CpuMicroVU1.Reset();
 
-	if (modeArg == "cop2")
+	if (modeArg == "cop2" || modeArg == "fpu")
 	{
 		g_vu = 0;
 		g_memSize = VU0_MEMSIZE;
 		g_progSize = VU0_PROGSIZE;
 		g_runBit = 0x1;
-		const int rc = RunCop2Check(count, seed, ulpTol);
+		const int rc = RunCop2Check(count, seed, ulpTol, modeArg == "fpu");
 		std::fflush(stdout);
 		std::_Exit(rc);
 	}
