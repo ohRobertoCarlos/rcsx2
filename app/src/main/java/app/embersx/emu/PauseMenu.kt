@@ -82,6 +82,8 @@ fun PauseMenu(
 ) {
     var tab by remember { mutableStateOf(MenuTab.SAVE) }
     var confirm by remember { mutableStateOf<String?>(null) } // "reset" | "exit"
+    var slotAction by remember { mutableStateOf<SlotAction?>(null) } // salvar/carregar à espera de confirmação
+    val fmt = remember { DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT) }
     Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.78f))) {
         Row(Modifier.fillMaxSize().padding(16.dp)) {
             Column(Modifier.width(230.dp).fillMaxHeight().verticalScroll(rememberScrollState())) {
@@ -117,8 +119,12 @@ fun PauseMenu(
                 modifier = Modifier.weight(1f).fillMaxHeight(),
             ) {
                 when (tab) {
-                    MenuTab.SAVE -> SlotGrid(slots.filter { it.slot != SaveStateManager.AUTO_SLOT }, saving = true, onPick = onSaveSlot)
-                    MenuTab.LOAD -> SlotGrid(slots.filter { it.exists }, saving = false, onPick = onLoadSlot)
+                    MenuTab.SAVE -> SlotGrid(slots.filter { it.slot != SaveStateManager.AUTO_SLOT }, saving = true, fmt) {
+                        slotAction = SlotAction(it, saving = true)
+                    }
+                    MenuTab.LOAD -> SlotGrid(slots.filter { it.exists }, saving = false, fmt) {
+                        slotAction = SlotAction(it, saving = false)
+                    }
                     MenuTab.VIDEO -> Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp)) {
                         VideoSettings(settings, showPresets = false, onChange = onSettingsChange)
                         ApplyButtons(onSaveForGame, onSaveAsDefault)
@@ -158,7 +164,44 @@ fun PauseMenu(
             dismissButton = { TextButton(onClick = { confirm = null }) { Text("Cancelar") } },
         )
     }
+
+    slotAction?.let { action ->
+        val s = action.slot
+        val date = if (s.exists) fmt.format(Date(s.timestampSeconds * 1000)) else ""
+        val name = if (s.slot == SaveStateManager.AUTO_SLOT) "o estado automático" else "o slot ${s.slot}"
+        AlertDialog(
+            onDismissRequest = { slotAction = null },
+            title = {
+                Text(
+                    when {
+                        !action.saving -> "Carregar $name?"
+                        s.exists -> "Substituir $name?"
+                        else -> "Salvar no slot ${s.slot}?"
+                    },
+                )
+            },
+            text = {
+                Text(
+                    when {
+                        !action.saving -> "O jogo volta para o ponto salvo em $date. O progresso desde então será perdido."
+                        s.exists -> "O estado salvo em $date será apagado e trocado pelo momento atual do jogo."
+                        else -> "O momento atual do jogo será salvo neste slot."
+                    },
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    slotAction = null
+                    if (action.saving) onSaveSlot(s.slot) else onLoadSlot(s.slot)
+                }) { Text(if (action.saving) (if (s.exists) "Substituir" else "Salvar") else "Carregar") }
+            },
+            dismissButton = { TextButton(onClick = { slotAction = null }) { Text("Cancelar") } },
+        )
+    }
 }
+
+/** Salvar ou carregar um slot, à espera da confirmação do usuário. */
+private data class SlotAction(val slot: SlotInfo, val saving: Boolean)
 
 @Composable
 private fun ApplyButtons(onSaveForGame: () -> Unit, onSaveAsDefault: () -> Unit) {
@@ -192,14 +235,13 @@ private fun HelpTab(coreName: String, autoSave: Boolean) {
 }
 
 @Composable
-private fun SlotGrid(slots: List<SlotInfo>, saving: Boolean, onPick: (Int) -> Unit) {
+private fun SlotGrid(slots: List<SlotInfo>, saving: Boolean, fmt: DateFormat, onPick: (SlotInfo) -> Unit) {
     if (slots.isEmpty()) {
         Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
             Text("Nenhum estado salvo ainda. Use \"Salvar estado\".", color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         return
     }
-    val fmt = remember { DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT) }
     LazyVerticalGrid(
         columns = GridCells.Adaptive(160.dp),
         contentPadding = PaddingValues(16.dp),
@@ -211,7 +253,7 @@ private fun SlotGrid(slots: List<SlotInfo>, saving: Boolean, onPick: (Int) -> Un
                 shape = RoundedCornerShape(12.dp),
                 color = MaterialTheme.colorScheme.surfaceContainerHigh,
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.4f)),
-                modifier = Modifier.clickable { onPick(s.slot) },
+                modifier = Modifier.clickable { onPick(s) },
             ) {
                 Column {
                     Box(Modifier.fillMaxWidth().aspectRatio(4f / 3f).background(Color.Black), contentAlignment = Alignment.Center) {
