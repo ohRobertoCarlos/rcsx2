@@ -56,6 +56,7 @@ precisa:
 | 0019 | Nome RCSX2 nos comentários e na macro do harness | Troca do nome antigo (EmberSX) |
 | 0020 | JIT da FPU (iFPU do ARMSX2, caminho de precisão simples) | A FPU (COP1) era interpretada; corrige também o LWC1/SWC1 no modo Full e a troca do delay slot do BC1 |
 | 0021 | Interpretadores da FPU e do VU alinhados aos JITs | Guard bits, `FPUDivFPCR` e flags I/D na FPU; sem FMA (`-ffp-contract=off`) em `FPU.cpp`/`VUops.cpp`: o harness passa a bater bit a bit |
+| 0022 | Mais correções nos interpretadores da FPU e do VU | SQRT/RSQRT de expoente 255, MAC da lane W no OPMULA/OPMSUB, flags do COP2 macro e sticky I/D do VU: harness bit a bit com flags |
 
 ## O que veio do ARMSX2
 

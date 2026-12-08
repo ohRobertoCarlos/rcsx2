@@ -3,7 +3,7 @@
 # Pré-requisitos: scripts/android/build-core.sh já rodado (usa as bibliotecas estáticas do core) e
 # o qemu de modo usuário instalado (Arch/Manjaro: sudo pacman -S qemu-user-static).
 # Uso: scripts/android/vu-harness.sh [modo] [programas] [semente] [tolerância-ULP]
-#      modos: self | int | float | mix | efu | cop2 | fpu   (sem argumentos: suíte de aceite)
+#      modos: self | int | float | mix | efu | cop2 | fpu | fpuops   (sem argumentos: suíte de aceite)
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -56,27 +56,32 @@ if [ $# -gt 0 ]; then
   exit $?
 fi
 
-# Suíte de aceite (sem argumentos). Reprovam: self, int (exato) e div (até 2 ULP) nos dois VUs,
-# cop2 (COP2 macro pelo JIT do EE) e fpu (COP1 pelo JIT do EE).
-# Só informam: FMAC por operação (o ARMSX2 modela o multiplicador do console; MADD/MSUB com
-# cancelamento chegam a ~9 ULP; NaN/overflow têm semântica diferente) e EFU contra o modelo.
+# Suíte de aceite (sem argumentos): interpretador × JIT bit a bit (tolerância 0) e com os flags iguais
+# (strict reprova se o resumo não tiver "divergentes=0" e "flags-diferentes=0").
+# Os interpretadores grampeiam sempre as entradas; o JIT só nos modos de clamp mais altos. Por isso os
+# casos com expoente 255/NaN rodam com o clamp da FPU em 2 e o dos VUs em 3 (no modo padrão, 1, o
+# JIT segue o x86: só grampeia resultados). O speedhack de flags fica desligado no harness.
+strict() {
+  local out
+  out="$(run "$@")"; echo "$out"
+  echo "$out" | grep -q "divergentes=0," && echo "$out" | grep -q "flags-diferentes=0[,;]"
+}
 st=0
 for vu in 1 0; do
   export VU_HARNESS_VU=$vu
-  run self 200 1 || st=1
-  run int 600 21 || st=1
-  VU_HARNESS_OPS=div run float 300 5 2 || st=1
-  VU_HARNESS_LEN=2 VU_HARNESS_OPS=fmac run float 600 11 16 || true
+  strict self 200 1 || st=1
+  strict int 600 21 0 || st=1
+  VU_HARNESS_OPS=div strict float 300 5 0 || st=1
+  VU_HARNESS_VU_CLAMP=3 VU_HARNESS_LEN=2 VU_HARNESS_OPS=fmac strict float 600 11 0 || st=1
 done
+# EFU contra o modelo do ARMSX2 (o interpretador do upstream é menos preciso): só informa.
 VU_HARNESS_VU=1 run efu 200 5 || true
-# COP2 em modo macro (JIT do EE + iCOP2 × interpretador do EE) e FPU (JIT do EE + iFPU ×
-# interpretador do EE): bit a bit, tolerância 0. Os interpretadores são compilados sem
-# -ffp-contract (FPU.cpp, VUops.cpp) e o da FPU aplica os guard bits e o FPUDivFPCR como os JITs.
-# Os flags de status/MAC do VU no cop2 só informam (modelos diferentes).
-run cop2 400 8 0 || st=1
-run fpu 1000 1 0 || st=1
-run fpu 1000 7 0 || st=1
-# Operandos especiais (expoente 255, NaN, denormais, flags lidos por CFC1): só informa.
-VU_HARNESS_HAZARDS=1 run fpu 500 3 0 || true
+# COP2 em modo macro e FPU pelo JIT do EE × interpretador do EE.
+strict cop2 400 8 0 || st=1
+strict fpu 1000 1 0 || st=1
+strict fpu 1000 7 0 || st=1
+# Operandos especiais (expoente 255, NaN, denormais, flags crus por CFC1, inteiros relidos como float).
+VU_HARNESS_HAZARDS=1 VU_HARNESS_FPU_CLAMP=2 strict fpu 1000 3 0 || st=1
+VU_HARNESS_FPU_CLAMP=2 run fpuops | tail -1 | grep -q ": 0 casos" || { echo "fpuops: diferenças no clamp 2"; st=1; }
 echo "Suíte de aceite: $([ $st = 0 ] && echo PASSOU || echo FALHOU)"
 exit $st

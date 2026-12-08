@@ -1,0 +1,159 @@
+From 45a6e32298876efe4fbaeb79d014b011efc29dbb Mon Sep 17 00:00:00 2001
+From: Roberto Carlos <75538918+ohRobertoCarlos@users.noreply.github.com>
+Date: Tue, 8 Dec 2026 17:43:26 -0300
+Subject: [PATCH] FPU/VU interpreters: fix flag and exponent-255 differences
+ with the recompilers
+
+- FPU SQRT.S/RSQRT.S: exponent 255 is an ordinary binade on the EE; take
+  the root of |t|/4 and double it, as the arm64 recompiler does, instead
+  of clamping to FLT_MAX first (sqrt(0x7F800000) is 0x5F800000).
+- VU OPMULA/OPMSUB: clear the W lane's MAC bits (W is not written).
+- COP2 macro: SYNCMSFLAGS kept clearing the div unit's I/D bits on every
+  FMAC op, and SYNCFDIV cleared the sticky IS/DS bits on every divide;
+  use the micro path's masks.
+- VU DIV/SQRT/RSQRT: raise the sticky I/D bits with the cause bits, so
+  the micro path sets them at all (same fix as ARMSX2's VU_STICKY_DI).
+
+With these the differential harness matches bit for bit, flags included,
+on both VUs, COP2 macro mode and the FPU (special operands in the clamp
+modes that clamp operands). Needs proper testing against games.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ pcsx2/FPU.cpp   | 22 ++++++++++++++++++++--
+ pcsx2/VUops.cpp | 21 +++++++++++++++++++--
+ 2 files changed, 39 insertions(+), 4 deletions(-)
+
+diff --git a/pcsx2/FPU.cpp b/pcsx2/FPU.cpp
+index fa040f80..0dad8e32 100644
+--- a/pcsx2/FPU.cpp
++++ b/pcsx2/FPU.cpp
+@@ -218,6 +218,24 @@ static __fi float fpuAddSubGuarded(u32 s, u32 t, bool issub)
+ */
+ #define FPU_DIV_ROUNDING() const FPControlRegisterBackup fpu_div_fpcr(EmuConfig.Cpu.FPUDivFPCR)
+ 
++/*	sqrt(|t|) as the EE computes it. Exponent 255 is an ordinary binade on the EE (no Inf, no NaN):
++	sqrt(0x7F800000) is 0x5F800000, not the 0x5F7FFFFF that clamping to FLT_MAX first gives. Take
++	the root of |t| / 4 and double it, which is exact apart from the one rounding of the sqrt; same
++	as the arm64 recompiler (recSQRT_S_xmm / recRSQRT_S_xmm). Exponent 0 is handled by the callers.
++*/
++static __fi float fpuSqrtAbs(u32 t)
++{
++	t &= 0x7fffffff;
++	if ((t & 0x7f800000) == 0x7f800000)
++	{
++		FPRreg q;
++		q.UL = t - 0x01000000;
++		const float r = std::sqrt(q.f);
++		return r + r;
++	}
++	return std::sqrt(fpuDouble(t));
++}
++
+ // The product as the EE's multiplier hands it to the adder: rounded to a single on its own.
+ static __fi u32 fpuMulBits(u32 s, u32 t)
+ {
+@@ -397,7 +415,7 @@ void RSQRT_S() {
+ 	else
+ 	{
+ 		FPU_DIV_ROUNDING();
+-		_FdValf_ = fpuDouble( _FsValUl_ ) / sqrt( fabs( fpuDouble( _FtValUl_ ) ) );
++		_FdValf_ = fpuDouble( _FsValUl_ ) / fpuSqrtAbs( _FtValUl_ );
+ 	}
+ 
+ 	if (checkOverflow( _FdValUl_, 0)) return;
+@@ -415,7 +433,7 @@ void SQRT_S() {
+ 	else
+ 	{
+ 		FPU_DIV_ROUNDING();
+-		_FdValf_ = sqrt( fabs( fpuDouble( _FtValUl_ ) ) );
++		_FdValf_ = fpuSqrtAbs( _FtValUl_ );
+ 	}
+ }
+ 
+diff --git a/pcsx2/VUops.cpp b/pcsx2/VUops.cpp
+index c2c41c97..2d795014 100644
+--- a/pcsx2/VUops.cpp
++++ b/pcsx2/VUops.cpp
+@@ -846,6 +846,7 @@ static __fi void _vuOPMULA(VURegs* VU)
+ 	VU->ACC.i.x = VU_MACx_UPDATE(VU, vuDouble(VU->VF[_Fs_].i.y) * vuDouble(VU->VF[_Ft_].i.z));
+ 	VU->ACC.i.y = VU_MACy_UPDATE(VU, vuDouble(VU->VF[_Fs_].i.z) * vuDouble(VU->VF[_Ft_].i.x));
+ 	VU->ACC.i.z = VU_MACz_UPDATE(VU, vuDouble(VU->VF[_Fs_].i.x) * vuDouble(VU->VF[_Ft_].i.y));
++	VU_MACw_CLEAR(VU); // W is not written: its MAC bits clear, as for any lane outside the dest mask
+ 	VU_STAT_UPDATE(VU);
+ }
+ 
+@@ -869,6 +870,7 @@ static __fi void _vuOPMSUB(VURegs* VU)
+ 	dst->i.x = VU_MACx_UPDATE(VU, vuDouble(VU->ACC.i.x) - fsy * ftz);
+ 	dst->i.y = VU_MACy_UPDATE(VU, vuDouble(VU->ACC.i.y) - fsz * ftx);
+ 	dst->i.z = VU_MACz_UPDATE(VU, vuDouble(VU->ACC.i.z) - fsx * fty);
++	VU_MACw_CLEAR(VU); // W is not written: its MAC bits clear, as for any lane outside the dest mask
+ 	VU_STAT_UPDATE(VU);
+ }
+ 
+@@ -931,6 +933,14 @@ static __fi void _vuCLIP(VURegs* VU)
+ /*   VU Lower instructions    */
+ /******************************/
+ 
++// The hardware sets the sticky I/D bits (STATUS 11:10) whenever it sets the cause bits (5:4), and
++// only FSSET clears them. Without this the micro path never raised a sticky I or D (the div
++// pipeline copies them from this snapshot); same fix as ARMSX2's VU_STICKY_DI.
++static __fi void VU_STICKY_DI(VURegs* VU)
++{
++	VU->statusflag |= (VU->statusflag & 0x30) << 6;
++}
++
+ static __fi void _vuDIV(VURegs* VU)
+ {
+ 	float ft = vuDouble(VU->VF[_Ft_].UL[_Ftf_]);
+@@ -956,6 +966,7 @@ static __fi void _vuDIV(VURegs* VU)
+ 		VU->q.F = fs / ft;
+ 		VU->q.F = vuDouble(VU->q.UL);
+ 	}
++	VU_STICKY_DI(VU);
+ }
+ 
+ static __fi void _vuSQRT(VURegs* VU)
+@@ -968,6 +979,7 @@ static __fi void _vuSQRT(VURegs* VU)
+ 		VU->statusflag |= 0x10;
+ 	VU->q.F = sqrt(fabs(ft));
+ 	VU->q.F = vuDouble(VU->q.UL);
++	VU_STICKY_DI(VU);
+ }
+ 
+ static __fi void _vuRSQRT(VURegs* VU)
+@@ -996,6 +1008,7 @@ static __fi void _vuRSQRT(VURegs* VU)
+ 		VU->q.F = fs / sqrt(fabs(ft));
+ 		VU->q.F = vuDouble(VU->q.UL);
+ 	}
++	VU_STICKY_DI(VU);
+ }
+ 
+ static __fi void _vuIADDI(VURegs* VU)
+@@ -3873,9 +3886,11 @@ _vuRegsTables(VU1, VU1regs, FnPtr_VuRegsN)
+ //  VU0macro (COP2)
+ // --------------------------------------------------------------------------------------
+ 
++// An FMAC op updates Z/S/U/O and their sticky bits; I/D (bits 4-5) belong to the div unit and
++// stay, as in the micro-mode flag pipeline (_vuFMACflush) and the recompilers.
+ static __fi void SYNCMSFLAGS()
+ {
+-	VU0.VI[REG_STATUS_FLAG].UL = (VU0.VI[REG_STATUS_FLAG].UL & 0xFC0) | (VU0.statusflag & 0xF) | ((VU0.statusflag & 0xF) << 6);
++	VU0.VI[REG_STATUS_FLAG].UL = (VU0.VI[REG_STATUS_FLAG].UL & 0xFF0) | (VU0.statusflag & 0xF) | ((VU0.statusflag & 0xF) << 6);
+ 	VU0.VI[REG_MAC_FLAG].UL = VU0.macflag;
+ }
+ 
+@@ -3892,7 +3907,9 @@ static __fi void SYNCSTATUSFLAG()
+ static __fi void SYNCFDIV()
+ {
+ 	VU0.VI[REG_Q].UL = VU0.q.UL;
+-	VU0.VI[REG_STATUS_FLAG].UL = (VU0.VI[REG_STATUS_FLAG].UL & 0x3CF) | (VU0.statusflag & 0x30) | ((VU0.statusflag & 0x30) << 6);
++	// Replaces I/D and ORs them into their sticky bits (10-11), which stay set: same mask as the
++	// micro-mode div pipeline (_vuFDIVflush) and the recompilers.
++	VU0.VI[REG_STATUS_FLAG].UL = (VU0.VI[REG_STATUS_FLAG].UL & 0xFCF) | (VU0.statusflag & 0x30) | ((VU0.statusflag & 0x30) << 6);
+ }
+ 
+ void VABS()  { VU0.code = cpuRegs.code; _vuABS(&VU0); }
+-- 
+2.56.1
+

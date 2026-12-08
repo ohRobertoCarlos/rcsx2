@@ -478,6 +478,19 @@ namespace
 
 	bool g_listAll = false;
 
+	// Bits dos flags do VU (STATUS, MAC, CLIP) ligados só num dos lados, somados na rodada.
+	u32 g_flagOnlyInt[3][32] = {}, g_flagOnlyRec[3][32] = {};
+	bool g_flagStats = true;
+
+	void PrintFlagSummary()
+	{
+		static const char* const regName[3] = {"STATUS", "MAC", "CLIP"};
+		for (int f = 0; f < 3; f++)
+			for (int b = 0; b < 32; b++)
+				if (g_flagOnlyInt[f][b] || g_flagOnlyRec[f][b])
+					std::printf("  %s bit %d: só no interpretador=%u, só no JIT=%u\n", regName[f], b, g_flagOnlyInt[f][b], g_flagOnlyRec[f][b]);
+	}
+
 	void Note(Diff& d, const char* what, int i, u32 a, u32 b)
 	{
 		if (g_listAll)
@@ -533,10 +546,14 @@ namespace
 			d.hard++;
 			Note(d, "TPC", 0, a.regs.VI[REG_TPC].UL, b.regs.VI[REG_TPC].UL);
 		}
+		int fi = 0;
 		for (int f : {REG_STATUS_FLAG, REG_MAC_FLAG, REG_CLIP_FLAG})
-			if (a.regs.VI[f].UL != b.regs.VI[f].UL)
+			if (fi++, a.regs.VI[f].UL != b.regs.VI[f].UL)
 			{
 				d.flags++;
+				for (int bit = 0; g_flagStats && bit < 32; bit++)
+					if (((a.regs.VI[f].UL ^ b.regs.VI[f].UL) >> bit) & 1)
+						((a.regs.VI[f].UL >> bit) & 1 ? g_flagOnlyInt : g_flagOnlyRec)[fi - 1][bit]++;
 				if (g_listAll)
 					std::printf("    flag VI[%d] int=%08x rec=%08x\n", f, a.regs.VI[f].UL, b.regs.VI[f].UL);
 			}
@@ -556,7 +573,12 @@ namespace
 		Restore(start);
 		VUX.VI[REG_TPC].UL = 0;
 		VPU_STAT_REG |= g_runBit;
-		cpu.Execute(200000);
+		{
+			// A thread da CPU roda com o FPCR do EE (VMManager); o microVU só troca para o do VU quando
+			// eles diferem (mvuNeedsFPCRUpdate). Sem isto o JIT rodaria com o arredondamento do host.
+			const FPControlRegisterBackup fpcr(EmuConfig.Cpu.FPUFPCR);
+			cpu.Execute(200000);
+		}
 		Save(out);
 	}
 
@@ -921,8 +943,13 @@ namespace
 		std::memcpy(eeMem->Main + kEeDataAddr, s.data.get(), kEeDataSize);
 	}
 
-	int RunCop2Check(u32 count, u64 seed, u32 ulpTol, bool fpuMode = false)
+	void EeSetupEnv()
 	{
+		// VU_HARNESS_FPU_CLAMP=0..3: modo de clamp da FPU do EE (padrão do PCSX2: 1, "Normal"). No 1 o
+		// JIT, como o x86, só grampeia resultados; o interpretador sempre grampeia as entradas (como o
+		// modo 2, "Extra"). Operandos com expoente 255 só batem no modo 2.
+		if (const char* c = std::getenv("VU_HARNESS_FPU_CLAMP"))
+			EmuConfig.Cpu.Recompiler.SetEEClampMode(std::atoi(c));
 		// Ambiente do EE, como o RecompilerTestEnvironment do ARMSX2.
 		intCpu.Reserve();
 		recCpu.Reserve();
@@ -944,7 +971,104 @@ namespace
 		nextStartCounter = 0;
 		memWrite32(kEeParkPc, 0x08000000u | ((kEeParkPc >> 2) & 0x03FFFFFFu)); // j park
 		memWrite32(kEeParkPc + 4, 0);
+	}
 
+	// ------------------------------------------------------------------ modo "fpuops"
+	// Uma instrução da FPU por vez, para cada par de operandos especiais: tabela do que o JIT e o
+	// interpretador fazem de diferente, por operação e por classe de operando.
+	struct FpuOpOut
+	{
+		u32 d, acc, fcr;
+	};
+
+	FpuOpOut RunOneFpu(bool jit, u32 code, u32 a, u32 b, u32 acc)
+	{
+		std::memset(&fpuRegs, 0, sizeof(fpuRegs));
+		fpuRegs.fpr[1].UL = a;
+		fpuRegs.fpr[2].UL = b;
+		fpuRegs.fpr[3].UL = 0x3F800000u;
+		fpuRegs.ACC.UL = acc;
+		cpuRegs.CP0.n.Status.val = 0x70000000;
+		cpuRegs.pc = kEeProgramPc;
+		cpuRegs.branch = 0;
+		cpuRegs.nextEventCycle = cpuRegs.cycle + 0x7FFFFFFF;
+		const FPControlRegisterBackup fpcr(EmuConfig.Cpu.FPUFPCR);
+		if (jit)
+		{
+			Cpu = &recCpu;
+			recEeExecuteBlock(100000, kEeParkPc);
+			Cpu = &intCpu;
+		}
+		else
+		{
+			for (int steps = 0; cpuRegs.pc != kEeParkPc && steps < 100; steps++)
+				intCpu.Step();
+		}
+		return {fpuRegs.fpr[3].UL, fpuRegs.ACC.UL, fpuRegs.fcr31};
+	}
+
+	int RunFpuOpsCheck()
+	{
+		EeSetupEnv();
+		std::printf("modo de clamp da FPU do EE: %d\n", EmuConfig.Cpu.Recompiler.GetEEClampMode());
+		struct Op { const char* name; u32 funct; bool fs, ft, acc; };
+		static const Op ops[] = {
+			{"ADD", 0x00, true, true, false}, {"SUB", 0x01, true, true, false}, {"MUL", 0x02, true, true, false},
+			{"DIV", 0x03, true, true, false}, {"SQRT", 0x04, false, true, false}, {"ABS", 0x05, true, false, false},
+			{"NEG", 0x07, true, false, false}, {"RSQRT", 0x16, true, true, false}, {"ADDA", 0x18, true, true, false},
+			{"SUBA", 0x19, true, true, false}, {"MULA", 0x1A, true, true, false}, {"MADD", 0x1C, true, true, true},
+			{"MSUB", 0x1D, true, true, true}, {"MADDA", 0x1E, true, true, true}, {"MSUBA", 0x1F, true, true, true},
+			{"CVT.W", 0x24, true, false, false}, {"MAX", 0x28, true, true, false}, {"MIN", 0x29, true, true, false},
+			{"C.EQ", 0x32, true, true, false}, {"C.LT", 0x34, true, true, false}, {"C.LE", 0x36, true, true, false},
+		};
+		struct Val { const char* cls; u32 bits; };
+		static const Val vals[] = {
+			{"+0", 0x00000000}, {"-0", 0x80000000}, {"+den", 0x00400001}, {"-den", 0x80000123},
+			{"1", 0x3F800000}, {"-1.5", 0xBFC00000}, {"2^-126", 0x00800000}, {"3", 0x40400000},
+			{"+max", 0x7F7FFFFF}, {"-max", 0xFF7FFFFF}, {"big", 0x7E000001}, {"+inf", 0x7F800000},
+			{"-inf", 0xFF800000}, {"+e255", 0x7FC00000}, {"-e255", 0xFFA00001}, {"e255max", 0x7FFFFFFF},
+		};
+		const char* only = std::getenv("VU_HARNESS_OP");
+		int bad = 0;
+		for (const Op& op : ops)
+		{
+			if (only && std::strcmp(only, op.name) != 0)
+				continue;
+			const u32 code = 0x46000000u | (2u << 16) | (1u << 11) | (3u << 6) | op.funct;
+			memWrite32(kEeProgramPc, code);
+			memWrite32(kEeProgramPc + 4, 0x08000000u | ((kEeParkPc >> 2) & 0x03FFFFFFu));
+			memWrite32(kEeProgramPc + 8, 0);
+			recCpu.Clear(kEeProgramPc, 3);
+			int opBad = 0;
+			for (const Val& va : vals)
+				for (const Val& vb : vals)
+					for (const Val& vc : vals)
+					{
+						if ((!op.ft && &vb != &vals[0]) || (!op.fs && &va != &vals[0]) || (!op.acc && &vc != &vals[4]))
+							continue;
+						// O ACC só recebe resultados grampeados (nos dois motores): expoente 255 é inalcançável.
+						if (op.acc && (vc.bits & 0x7F800000u) == 0x7F800000u)
+							continue;
+						const FpuOpOut i = RunOneFpu(false, code, va.bits, vb.bits, vc.bits);
+						const FpuOpOut j = RunOneFpu(true, code, va.bits, vb.bits, vc.bits);
+						if (i.d == j.d && i.acc == j.acc && i.fcr == j.fcr)
+							continue;
+						opBad++;
+						if (opBad <= 400)
+							std::printf("%-6s s=%-7s t=%-7s acc=%-7s | int d=%08x acc=%08x fcr=%08x | rec d=%08x acc=%08x fcr=%08x\n",
+								op.name, op.fs ? va.cls : "-", op.ft ? vb.cls : "-", op.acc ? vc.cls : "-",
+								i.d, i.acc, i.fcr, j.d, j.acc, j.fcr);
+					}
+			std::printf("OP %-6s diferenças=%d\n", op.name, opBad);
+			bad += opBad;
+		}
+		std::printf("RESUMO modo=fpuops: %d casos diferentes\n", bad);
+		return bad ? 1 : 0;
+	}
+
+	int RunCop2Check(u32 count, u64 seed, u32 ulpTol, bool fpuMode = false)
+	{
+		EeSetupEnv();
 		Rng r(seed);
 		EeSnap start, jit, interp;
 		u32 hard = 0, soft = 0, flags = 0, hangs = 0, maxUlp = 0;
@@ -1105,6 +1229,13 @@ namespace
 				if (d.where.empty())
 					d.where = jitParked ? "interpretador não chegou ao fim" : "JIT não chegou ao fim";
 			}
+			if (d.flags && !d.hard && std::getenv("VU_HARNESS_LISTFLAGS"))
+			{
+				std::printf("FLAGS prog %u (%zu instr)\n  ", n, prog.size());
+				for (u32 w : prog)
+					std::printf("%08x ", w);
+				std::printf("\n");
+			}
 			maxUlp = std::max(maxUlp, d.maxUlp);
 			if (d.soft) soft++;
 			if (d.flags) flags++;
@@ -1133,6 +1264,7 @@ namespace
 		}
 		// Cadeias longas de FMAC acumulam diferenças de arredondamento além de qualquer tolerância em
 		// ULP: VU_HARNESS_MAX_FAIL aceita até N programas divergentes.
+		PrintFlagSummary();
 		const char* maxFail = std::getenv("VU_HARNESS_MAX_FAIL");
 		return hard > (maxFail ? std::strtoul(maxFail, nullptr, 0) : 0) ? 1 : 0;
 	}
@@ -1158,7 +1290,20 @@ int main(int argc, char** argv)
 
 	Log::SetHostOutputLevel(std::getenv("VU_HARNESS_VERBOSE") ? LOGLEVEL_DEV : LOGLEVEL_WARNING, LogToStderr);
 
+	// VU_HARNESS_VU_CLAMP=0..3: modo de clamp dos VUs (padrão do PCSX2: 1, "Normal"). Como na FPU, o
+	// interpretador sempre grampeia as entradas; o JIT só nos modos mais altos.
+	if (const char* c = std::getenv("VU_HARNESS_VU_CLAMP"))
+	{
+		const int m = std::atoi(c);
+		auto& rc = EmuConfig.Cpu.Recompiler;
+		rc.vu0Overflow = rc.vu1Overflow = m >= 1;
+		rc.vu0ExtraOverflow = rc.vu1ExtraOverflow = m >= 2;
+		rc.vu0SignOverflow = rc.vu1SignOverflow = m >= 3;
+	}
 	EmuConfig.Speedhacks.vuThread = false;
+	// Speedhack "VU Flag Hack" (ligado por padrão): o JIT pula status/MAC que acha que ninguém lê.
+	// VU_HARNESS_FLAGHACK=1 mantém o padrão de produção; sem ela o harness compara os flags inteiros.
+	EmuConfig.Speedhacks.vuFlagHack = std::getenv("VU_HARNESS_FLAGHACK") != nullptr;
 	EmuConfig.Cpu.Recompiler.EnableVU0 = true;
 	EmuConfig.Cpu.Recompiler.EnableVU1 = true;
 
@@ -1182,6 +1327,12 @@ int main(int argc, char** argv)
 		g_progSize = VU0_PROGSIZE;
 		g_runBit = 0x1;
 		const int rc = RunCop2Check(count, seed, ulpTol, modeArg == "fpu");
+		std::fflush(stdout);
+		std::_Exit(rc);
+	}
+	if (modeArg == "fpuops")
+	{
+		const int rc = RunFpuOpsCheck();
 		std::fflush(stdout);
 		std::_Exit(rc);
 	}
@@ -1266,12 +1417,21 @@ int main(int argc, char** argv)
 			// O programa tem de ter feito algo: o estado final do JIT difere do inicial.
 			const bool list = g_listAll;
 			g_listAll = false;
+			g_flagStats = false;
 			const Diff moved = Compare(start, b, 0);
+			g_flagStats = true;
 			g_listAll = list;
 			if (moved.hard + moved.flags > 0)
 				changedProgs++;
 			if (b.regs.VI[REG_TPC].UL == 0 || (VPU_STAT_REG & g_runBit))
 				unfinished++;
+		}
+		if (d.flags && !d.hard && std::getenv("VU_HARNESS_LISTFLAGS"))
+		{
+			std::printf("FLAGS prog %u (%zu pares)\n  ", n, prog.size());
+			for (const Pair& p : prog)
+				std::printf("%08x:%08x ", p.upper, p.lower);
+			std::printf("\n");
 		}
 		maxUlp = std::max(maxUlp, d.maxUlp);
 		if (d.soft) softProgs++;
@@ -1293,6 +1453,7 @@ int main(int argc, char** argv)
 				"so-arredondamento=%u (max %u ULP), flags-diferentes=%u; programas que mudaram o estado=%u, "
 				"sem terminar (sem E-bit)=%u\n",
 		g_vu, modeArg.c_str(), count, seed, ulpTol, hardFail, softProgs, maxUlp, flagProgs, changedProgs, unfinished);
+	PrintFlagSummary();
 	std::fflush(stdout);
 	// Sem desligar o microVU nem a thread do MTVU: o processo termina aqui.
 	std::_Exit(hardFail ? 1 : 0);
