@@ -122,7 +122,9 @@ adaptativo: começa em 20 ms e cresce um "burst" a cada falha (underrun), até ~
   dados é opcional e desligado por padrão (`PrivacyStore`).
 - **Coleta:** com ele ligado, `telemetry/` registra sessões (`SessionTracker`: tempo, FPS, velocidade),
   erros e crashes, incluindo crashes nativos lidos por `getHistoricalProcessExitReasons`.
-- **Envio:** tudo vai por HTTPS para `app.telemetryUrl`. O servidor de coleta não está neste repositório. Detalhes na
+- **Envio:** por HTTPS para `app.telemetryUrl`, em lotes de até 20 eventos. Erros e crashes saem na hora
+  (crashes do processo, no início seguinte); sessões, uma vez por dia (ao abrir o app ou fechar um jogo,
+  passadas 24 h do último envio). Falhou, fica na fila. O servidor de coleta não está neste repositório. Detalhes na
   Política de Privacidade (`app/src/main/assets/legal/`).
 
 ## Mapa das pastas

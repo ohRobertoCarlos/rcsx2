@@ -1,7 +1,6 @@
 package app.embersx.ui.screens
 
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -9,7 +8,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
@@ -33,7 +31,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import app.embersx.AppInfo
 import app.embersx.BuildConfig
 import app.embersx.EmberApp
@@ -120,6 +117,12 @@ fun ConsentScreen(onDone: () -> Unit) {
     var accepted by remember { mutableStateOf(false) }
     var share by remember { mutableStateOf(false) }
     var reading by remember { mutableStateOf<LegalDoc?>(null) }
+    var askShare by remember { mutableStateOf(false) }
+
+    fun finish(shareData: Boolean) {
+        app.privacy.accept(shareData = shareData)
+        onDone()
+    }
 
     reading?.let { doc ->
         LegalScreen(doc, onBack = { reading = null })
@@ -157,14 +160,30 @@ fun ConsentScreen(onDone: () -> Unit) {
                 }
                 Button(
                     onClick = {
-                        app.privacy.accept(shareData = share)
-                        onDone()
+                        // Compartilhamento desligado: explica uma vez por que ele importa. Recusar segue normal.
+                        if (BuildConfig.TELEMETRY_ENABLED && !share) askShare = true else finish(share)
                     },
                     enabled = accepted,
                     modifier = Modifier.fillMaxWidth(),
                 ) { Text("Continuar") }
             }
         }
+    }
+
+    if (askShare) {
+        AlertDialog(
+            onDismissRequest = { askShare = false },
+            title = { Text("Ajude a melhorar o ${AppInfo.name}") },
+            text = {
+                Text(
+                    "Os dados de uso e erros mostram em quais aparelhos e jogos o emulador trava ou fica lento. " +
+                        "É assim que sabemos o que corrigir primeiro.\n\n" +
+                        "São anônimos: aparelho, desempenho e erros. Nada de arquivos, contas ou localização.",
+                )
+            },
+            confirmButton = { TextButton(onClick = { askShare = false; finish(true) }) { Text("Compartilhar") } },
+            dismissButton = { TextButton(onClick = { askShare = false; finish(false) }) { Text("Agora não") } },
+        )
     }
 }
 
@@ -173,10 +192,6 @@ fun ConsentScreen(onDone: () -> Unit) {
 fun PrivacySettings(onOpenDoc: (LegalDoc) -> Unit) {
     val app = EmberApp.instance
     var share by remember { mutableStateOf(app.privacy.shareUsageData) }
-    var installId by remember { mutableStateOf(app.privacy.installId) }
-    var pending by remember { mutableStateOf(Telemetry.pendingCount()) }
-    var preview by remember { mutableStateOf<String?>(null) }
-    var loadingPreview by remember { mutableStateOf(false) }
 
     if (!BuildConfig.TELEMETRY_ENABLED) {
         SettingsGroup("Seus dados") {
@@ -201,52 +216,112 @@ fun PrivacySettings(onOpenDoc: (LegalDoc) -> Unit) {
             app.privacy.shareUsageData = on
             if (!on) {
                 Telemetry.clearQueue() // revogar o consentimento descarta o que ainda não foi enviado
-                pending = 0
             }
         }
-        HelpText(
-            "Enviado: modelo do aparelho, chip, GPU, RAM, núcleos da CPU, versão do Android e do app; código do jogo " +
-                "(ex.: SLUS-21358); tempo jogado, FPS e velocidade; configurações de emulação; erros e travamentos. " +
-                "Nunca: nomes de arquivos ou pastas, contas, localização ou o ID do aparelho.",
-            Modifier.padding(bottom = 10.dp),
-        )
         if (BuildConfig.TELEMETRY_URL.isEmpty()) {
             HelpText("Esta versão não tem servidor configurado: mesmo ligado, os dados ficam só no aparelho.", Modifier.padding(bottom = 10.dp))
         }
     }
+    SentDataTable()
     SettingsGroup("Seus dados") {
         Column(Modifier.padding(vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text("Identificador desta instalação", style = MaterialTheme.typography.bodyLarge)
-            Text(installId, style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace)
+            Text(app.privacy.installId, style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace)
             HelpText("Aleatório, não identifica o aparelho. Informe-o para pedir a exclusão dos dados já enviados.")
-            TextButton(onClick = { installId = app.privacy.newInstallId() }) { Text("Gerar novo identificador") }
             AcceptedAt(app.privacy.acceptedAt)
-            Text("Eventos aguardando envio: $pending", style = MaterialTheme.typography.bodyMedium)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(enabled = !loadingPreview, onClick = { loadingPreview = true }) { Text("Ver dados") }
-                OutlinedButton(enabled = pending > 0, onClick = { Telemetry.clearQueue(); pending = 0 }) { Text("Apagar pendentes") }
-            }
         }
     }
     LegalDocsGroup(onOpenDoc)
+}
 
-    if (loadingPreview) {
-        androidx.compose.runtime.LaunchedEffect(Unit) {
-            preview = withContext(Dispatchers.IO) { Telemetry.preview() }
-            loadingPreview = false
-        }
+/**
+ * O que é enviado, em tabela: os dados do aparelho com os valores reais deste aparelho (os mesmos que
+ * DeviceInfo.collect põe em cada lote) e, para sessões e erros, o que vai e quando.
+ */
+@Composable
+private fun SentDataTable() {
+    val context = LocalContext.current
+    var device by remember { mutableStateOf<org.json.JSONObject?>(null) }
+    androidx.compose.runtime.LaunchedEffect(Unit) {
+        // Fora da thread de UI: a GPU é lida por um contexto EGL na primeira vez.
+        device = withContext(Dispatchers.IO) { runCatching { app.embersx.telemetry.DeviceInfo.collect(context) }.getOrNull() }
     }
-    preview?.let { json ->
-        AlertDialog(
-            onDismissRequest = { preview = null },
-            title = { Text("Dados que seriam enviados") },
-            text = {
-                Box(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState()).horizontalScroll(rememberScrollState())) {
-                    Text(json, fontFamily = FontFamily.Monospace, fontSize = 11.sp)
-                }
-            },
-            confirmButton = { TextButton(onClick = { preview = null }) { Text("Fechar") } },
+    fun v(key: String): String = device?.opt(key)?.toString()?.takeIf { it.isNotBlank() && it != "null" } ?: "—"
+    val d = device
+
+    SettingsGroup("Aparelho (valores deste aparelho)") {
+        if (d == null) {
+            HelpText("Lendo…", Modifier.padding(vertical = 10.dp))
+        } else {
+            val cpuMhz = d.optJSONArray("cpu_max_mhz")?.let { a -> (0 until a.length()).map { a.optInt(it) } }.orEmpty()
+            DataTable(
+                listOf(
+                    "Fabricante" to v("manufacturer"),
+                    "Modelo" to v("model"),
+                    "Código do modelo" to "${v("device")} · ${v("hardware")}",
+                    "Chip (SoC)" to listOf(v("soc_manufacturer"), v("soc_model")).filter { it != "—" }.joinToString(" ").ifEmpty { "—" },
+                    "GPU" to v("gpu"),
+                    "Arquitetura" to v("abi"),
+                    "RAM" to "${v("ram_mb")} MB",
+                    "CPU" to "${v("cpu_cores")} núcleos" +
+                        if (cpuMhz.isNotEmpty()) " · até ${cpuMhz.distinct().sortedDescending().joinToString(" / ")} MHz" else "",
+                    "Tamanho de página" to "${v("page_size")} bytes",
+                    "Tela" to v("screen"),
+                    "Android" to "${v("android_release")} (API ${v("android_sdk")})",
+                    "App / núcleo" to "${v("app_version")} / ${v("core_version")}",
+                ),
+            )
+        }
+        HelpText("Vão junto de cada envio.", Modifier.padding(bottom = 10.dp))
+    }
+    SettingsGroup("Sessões de jogo (enviadas uma vez por dia)") {
+        DataTable(
+            listOf(
+                "Jogo" to "Código do disco e do executável (ex.: SLUS-21358)",
+                "Tempo" to "Tempo para iniciar e tempo jogado",
+                "Desempenho" to "FPS, velocidade da emulação, tempo por quadro, resolução interna",
+                "Configurações" to "Renderizador, unidades vetoriais, qualidade, formato da tela, velocidade, widescreen",
+            ),
         )
+    }
+    SettingsGroup("Erros e travamentos (enviados na hora)") {
+        DataTable(
+            listOf(
+                "Erros" to "Falha ao abrir um jogo ou ao salvar/carregar estado: a mensagem do erro e o jogo",
+                "Travamentos" to "Fechamento inesperado, app sem resposta ou falta de memória: tipo, registro técnico, " +
+                    "uso de memória e o jogo. Os do núcleo saem na próxima vez que o app abrir",
+            ),
+        )
+    }
+    SettingsGroup("Em todo envio") {
+        DataTable(
+            listOf(
+                "Identificador" to EmberApp.instance.privacy.installId,
+                "Data e hora" to "De cada evento",
+            ),
+        )
+        HelpText(
+            "Nunca: nomes de arquivos ou pastas, contas, localização, endereço IP ou o ID do aparelho.",
+            Modifier.padding(bottom = 10.dp),
+        )
+    }
+}
+
+@Composable
+private fun DataTable(rows: List<Pair<String, String>>) {
+    Column(Modifier.padding(vertical = 8.dp)) {
+        rows.forEachIndexed { i, (label, value) ->
+            if (i > 0) androidx.compose.material3.HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
+            Row(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
+                Text(
+                    label,
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.weight(0.38f).padding(end = 8.dp),
+                )
+                Text(value, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(0.62f))
+            }
+        }
     }
 }
 

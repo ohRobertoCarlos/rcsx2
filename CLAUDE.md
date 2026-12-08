@@ -48,8 +48,10 @@ escala por elemento). Menu de pausa com Reiniciar
   aumentar quando os textos mudarem), `shareUsageData`, `installId` (UUID trocável).
 - Textos: `app/src/main/assets/legal/{termos,privacidade}.md` (modelos a revisar; `{APP}`/`{CONTATO}`).
   A política descreve exatamente o que `telemetry/` coleta: mudou a coleta, mude o texto.
-- `telemetry/Telemetry.kt`: fila em filesDir/telemetry/queue, envio HTTPS em lote para
-  `app.telemetryUrl` (vazio = não sai do aparelho), crashes Kotlin (handler) e nativos/ANR/memória
+- `telemetry/Telemetry.kt`: fila em filesDir/telemetry/queue (tipo no nome do arquivo), envio HTTPS
+  em lotes de 20 para `app.telemetryUrl` (vazio = não sai do aparelho): erros/crashes na hora, sessões
+  1×/dia (`last_daily_send`). A tela de Privacidade mostra em tabela o que é enviado, com os valores
+  reais do aparelho (`DeviceInfo.collect`); crashes Kotlin (handler) e nativos/ANR/memória
   (`getHistoricalProcessExitReasons` no início seguinte, atribuídos ao `running_game`), `sanitize`
   remove caminhos. `SessionTracker`: tempo jogado e desempenho por sessão (serial + CRC do jogo).
 - O servidor de coleta não faz parte deste repositório; o app só precisa da URL (`app.telemetryUrl`).

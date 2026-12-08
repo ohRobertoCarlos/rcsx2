@@ -37,11 +37,11 @@ O BIOS que você escolhe é copiado para a pasta do app. Ele, os memory cards, s
 - Sessões: tempo jogado, tempo para iniciar o jogo, quadros por segundo, velocidade da emulação, resolução interna e as configurações de emulação usadas.
 - Erros: falhas ao abrir um jogo ou ao salvar e carregar estados, travamentos e fechamentos inesperados do app (inclusive por falta de memória), com o jogo que estava rodando, o registro técnico do erro e o uso de memória no momento. Caminhos de arquivos são removidos antes do envio.
 - A data e a hora de cada evento.
-- Um identificador aleatório desta instalação, que não é o ID do aparelho e pode ser trocado por você.
+- Um identificador aleatório desta instalação, que não é o ID do aparelho. Um novo é criado se você reinstalar o app ou apagar os dados dele.
 
 Não coletamos nome, e-mail, contas, contatos, localização nem o identificador do aparelho.
 
-Você pode ver exatamente o que será enviado antes do envio, em Configurações → Privacidade e dados → Ver dados.
+Em Configurações → Privacidade e dados você vê a lista do que é enviado, com os valores do seu aparelho.
 
 ## 4. Para que usamos
 Só para descobrir e corrigir problemas de compatibilidade e desempenho e decidir quais melhorias fazer primeiro. Não vendemos os dados nem os usamos ou compartilhamos para publicidade.
@@ -50,15 +50,14 @@ Só para descobrir e corrigir problemas de compatibilidade e desempenho e decidi
 O tratamento se baseia no seu consentimento (art. 7º, I, da Lei 13.709/2018), dado ao ligar a opção. Você pode revogá-lo a qualquer momento desligando a opção (art. 8º, § 5º).
 
 ## 6. Envio, armazenamento e retenção
-Os dados são enviados por conexão criptografada (HTTPS) para um servidor do responsável pelo app. O servidor não grava o endereço IP. Os dados ficam guardados por até 12 meses e depois são apagados. Eventos que ainda não puderam ser enviados ficam no aparelho por até 30 dias; ao desligar a opção, eles são apagados na hora.
+Os dados são enviados por conexão criptografada (HTTPS) para um servidor do responsável pelo app. Erros e travamentos são enviados assim que acontecem (os fechamentos inesperados, na próxima vez que o app abrir); as sessões de jogo, uma vez por dia. O servidor não grava o endereço IP. Os dados ficam guardados por até 12 meses e depois são apagados. Eventos que ainda não puderam ser enviados ficam no aparelho por até 30 dias; ao desligar a opção, eles são apagados na hora.
 
 ## 7. Seus direitos
 A LGPD (art. 18) garante a você, entre outros, os direitos de confirmar se tratamos seus dados, acessá-los, corrigi-los, pedir a exclusão e revogar o consentimento. No app, em Configurações → Privacidade e dados, você pode a qualquer momento:
-- desligar o compartilhamento;
-- ver os dados que aguardam envio e apagá-los;
-- trocar o identificador da instalação.
+- desligar o compartilhamento (o que ainda não foi enviado é apagado na hora);
+- ver quais dados são enviados, com os valores do seu aparelho.
 
-Para acessar ou excluir dados já enviados, informe pelo contato abaixo o identificador mostrado nessa tela. Anote o identificador antes de trocá-lo: os dados enviados com o identificador antigo só podem ser localizados por ele.
+Para acessar ou excluir dados já enviados, informe pelo contato abaixo o identificador mostrado nessa tela. Se for reinstalar o app ou apagar os dados dele, anote o identificador antes: os dados já enviados só podem ser localizados por ele.
 
 ## 8. Crianças
 Se você tem menos de 12 anos, só ligue o compartilhamento de dados com a autorização de um dos pais ou do responsável.

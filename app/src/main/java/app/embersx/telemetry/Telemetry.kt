@@ -24,16 +24,22 @@ import java.util.UUID
 /**
  * Dados de uso, desempenho e erros, só com o consentimento do usuário (PrivacyStore.shareUsageData).
  *
- * Os eventos vão para uma fila em arquivos (filesDir/telemetry/queue) e são enviados em lote, por HTTPS,
+ * Os eventos vão para uma fila em arquivos (filesDir/telemetry/queue) e são enviados em lotes, por HTTPS,
  * para BuildConfig.TELEMETRY_URL (vazio = nada sai do aparelho). O lote leva os dados do aparelho uma
  * vez e os eventos; o servidor de coleta não faz parte deste repositório.
+ *
+ * Quando: erros e crashes saem na hora, em segundo plano (crashes do processo, no início seguinte).
+ * Sessões de jogo esperam o envio diário: no máximo uma vez a cada 24 h, ao abrir o app ou ao fechar
+ * um jogo. Falhou (sem rede, servidor fora)? Fica na fila para a próxima oportunidade.
  */
 object Telemetry {
     private const val TAG = "PS2Core"
     private const val SCHEMA = 1
     private const val MAX_QUEUE = 500
     private const val MAX_AGE_MS = 30L * 24 * 3600 * 1000
-    private const val BATCH = 50
+    private const val BATCH = 20
+    private const val DAILY_MS = 24L * 3600 * 1000
+    private val URGENT = setOf("error", "crash")
 
     private lateinit var appContext: Context
     private lateinit var privacy: PrivacyStore
@@ -54,7 +60,7 @@ object Telemetry {
         installCrashHandler()
         scope.launch {
             checkPreviousExits()
-            flush()
+            flush(urgentOnly = !dailyDue())
         }
     }
 
@@ -92,9 +98,11 @@ object Telemetry {
             put("payload", payload)
         }
         runCatching {
-            File(queueDir, "${System.currentTimeMillis()}-${UUID.randomUUID().toString().take(8)}.json").writeText(event.toString())
+            // O tipo vai no nome do arquivo para o envio separar os urgentes sem ler cada um.
+            File(queueDir, "${System.currentTimeMillis()}-$type-${UUID.randomUUID().toString().take(8)}.json").writeText(event.toString())
         }
-        scope.launch { flush() }
+        // Erro/crash: envia já os urgentes. Sessão: só entra no envio diário, se já deu o prazo.
+        scope.launch { flush(urgentOnly = !dailyDue()) }
     }
 
     // ---------------------------------------------------------------- erros e crashes
@@ -164,11 +172,17 @@ object Telemetry {
         return alive.takeLast(MAX_QUEUE)
     }
 
-    fun pendingCount(): Int = if (::queueDir.isInitialized) queuedFiles().size else 0
+    /** Nome do arquivo: <ms>-<tipo>-<aleatório>.json */
+    private fun isUrgent(f: File) = f.name.split('-').getOrNull(1) in URGENT
 
     fun clearQueue() {
         if (::queueDir.isInitialized) queueDir.listFiles()?.forEach { it.delete() }
     }
+
+    private fun prefs() = appContext.getSharedPreferences("privacy", Context.MODE_PRIVATE)
+
+    /** Passou o prazo do envio diário (ou nunca houve um). */
+    private fun dailyDue(): Boolean = System.currentTimeMillis() - prefs().getLong("last_daily_send", 0L) >= DAILY_MS
 
     private fun batch(files: List<File>): JSONObject = JSONObject().apply {
         put("schema", SCHEMA)
@@ -177,17 +191,20 @@ object Telemetry {
         put("events", JSONArray(files.mapNotNull { runCatching { JSONObject(it.readText()) }.getOrNull() }))
     }
 
-    /** Exatamente o que seria enviado agora (tela "Ver dados"). */
-    fun preview(): String = batch(queuedFiles().take(BATCH)).toString(2)
-
-    /** Envia a fila em lotes. Só HTTPS; falhas ficam para a próxima vez. */
-    suspend fun flush() = sendLock.withLock {
+    /**
+     * Envia a fila em lotes de até BATCH eventos. Só HTTPS; uma falha interrompe e o resto fica para depois.
+     * urgentOnly = só erros e crashes; senão, tudo, e marca o envio diário como feito.
+     */
+    suspend fun flush(urgentOnly: Boolean) = sendLock.withLock {
         if (!enabled) return@withLock
         val url = BuildConfig.TELEMETRY_URL
         if (!url.startsWith("https://")) return@withLock
         while (true) {
-            val files = queuedFiles().take(BATCH)
-            if (files.isEmpty()) break
+            val files = queuedFiles().let { if (urgentOnly) it.filter(::isUrgent) else it }.take(BATCH)
+            if (files.isEmpty()) {
+                if (!urgentOnly) prefs().edit().putLong("last_daily_send", System.currentTimeMillis()).apply()
+                break
+            }
             if (!post(url, batch(files).toString())) break
             files.forEach { it.delete() }
         }
