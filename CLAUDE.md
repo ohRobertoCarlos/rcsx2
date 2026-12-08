@@ -136,7 +136,8 @@ EE) foram validados.
   mapeamento (`[Pad] WarnUnconfigured`, patch 0017) e de configurações inseguras.
 - JIT do ARMSX2: ao portar mais código, procure contratos implícitos (convenções de chamada como o
   `preserve_most` do vtlb no patch 0010, layout de estruturas, mudanças do ARMSX2 em arquivos comuns).
-- Diagnóstico no aparelho: Configurações → Avançado → Diagnóstico (autoteste da ponte, BIOS sozinho na
+- Diagnóstico no aparelho (só no build de debug; o release esconde o grupo e não declara a
+  `CoreTestActivity`, que fica em `app/src/debug/AndroidManifest.xml`): Configurações → Avançado → Diagnóstico (autoteste da ponte, BIOS sozinho na
   `CoreTestActivity`, bisseção do JIT do EE por grupos de instruções) e o seletor dos VUs.
 - Crashes nativos: `adb logcat -d -b crash` e simbolizar com a lib não-strippada do mesmo build:
   `llvm-symbolizer --obj=build-android/core/bin/libcore.so --inlining 0x<pc>...` (confira o BuildId).

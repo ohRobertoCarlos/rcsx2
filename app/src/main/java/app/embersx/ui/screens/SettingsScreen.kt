@@ -56,6 +56,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.embersx.AppInfo
+import app.embersx.BuildConfig
 import app.embersx.EmberApp
 import app.embersx.core.Ps2Core
 import app.embersx.data.GameEntry
@@ -80,10 +81,14 @@ enum class SettingsCategory(val title: String, val subtitle: String, val icon: I
     CONTROLS("Controles", "Controles na tela, opacidade, vibração", Icons.Filled.Phone),
     SAVES("Saves e memory cards", "Memory cards, continuar de onde parou", Icons.Filled.DateRange),
     SYSTEM("Sistema", "BIOS, pastas de jogos, armazenamento", Icons.Filled.Settings),
-    ADVANCED("Avançado", "Renderizador, recompiladores, diagnóstico", Icons.Filled.Build),
+    ADVANCED(
+        "Avançado",
+        if (BuildConfig.DEBUG) "Renderizador, recompiladores, diagnóstico" else "Renderizador e recompiladores",
+        Icons.Filled.Build,
+    ),
     PRIVACY(
         "Privacidade e dados",
-        if (app.embersx.BuildConfig.TELEMETRY_ENABLED) "Compartilhamento de dados, termos e política" else "Termos e política",
+        if (BuildConfig.TELEMETRY_ENABLED) "Compartilhamento de dados, termos e política" else "Termos e política",
         Icons.Filled.Lock,
     ),
     ABOUT("Sobre", "Versão, licença e créditos", Icons.Filled.Info),
@@ -252,13 +257,14 @@ private fun AdvancedSettings() {
             )
         }
     }
-    SettingsGroup("Diagnóstico") {
+    // Ferramentas de desenvolvimento: só no build de debug (o R8 remove o código no release).
+    if (BuildConfig.DEBUG) SettingsGroup("Diagnóstico") {
         Text(coreStatus, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 8.dp))
         DiagnosticsSection()
     }
 }
 
-/** Ferramentas para investigar problemas do núcleo: autoteste, BIOS sozinho, bisseção do JIT. */
+/** Ferramentas para investigar problemas do núcleo: autoteste, BIOS sozinho, bisseção do JIT. Só no debug. */
 @Composable
 private fun DiagnosticsSection() {
     val context = LocalContext.current

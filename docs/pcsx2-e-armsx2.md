@@ -43,7 +43,7 @@ precisa:
 | 0006 | Frontend fornece o stream de áudio | Permite o AAudio do app |
 | 0007 | Recompilador do IOP (ARMSX2, piloto) | Primeiro JIT ARM64 |
 | 0008 | Recompilador do EE (ARMSX2) | JIT da CPU principal; FPU e COP2 ainda interpretados |
-| 0009 | Filtro de fallback no Android | Bisseção do JIT no aparelho (Configurações → Avançado → Diagnóstico) |
+| 0009 | Filtro de fallback no Android | Bisseção do JIT no aparelho (Configurações → Avançado → Diagnóstico, só no debug) |
 | 0010 | `preserve_most` no vtlb | Contrato implícito do JIT do ARMSX2: as funções de memória preservam x9–x15 |
 | 0011 | MTVU com o VU1 interpretado | Experimento: o 3D saiu preto |
 | 0012 | Reverte o 0011 | — |

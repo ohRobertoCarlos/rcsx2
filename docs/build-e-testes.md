@@ -126,7 +126,7 @@ Para traduzir os endereços de um crash nativo, use a `libcore.so` **não-stripp
 | --- | --- | --- |
 | Núcleo demo no PC | `./tests/host/run.sh` | Memory card, save state, disco, BIOS, display (rápido; rode sempre) |
 | Harness diferencial | `scripts/android/vu-harness.sh` (~45 min) | Interpretador × JIT: VU0, VU1 e COP2 macro pelo JIT do EE, via qemu-aarch64 |
-| No aparelho | Configurações → Avançado → Diagnóstico | Autoteste da ponte, BIOS sozinho, bisseção do JIT do EE |
+| No aparelho (só no build de debug) | Configurações → Avançado → Diagnóstico | Autoteste da ponte, BIOS sozinho, bisseção do JIT do EE |
 
 Opções do harness (variáveis de ambiente):
 - `VU_HARNESS_VU=0|1`: qual VU testar;

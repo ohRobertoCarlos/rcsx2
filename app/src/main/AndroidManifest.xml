@@ -45,13 +45,5 @@
             android:exported="false"
             android:screenOrientation="sensorLandscape"
             android:theme="@style/Theme.EmberSX.Fullscreen" />
-
-        <!-- Teste do core do PCSX2 (M0.5). -->
-        <activity
-            android:name=".core.CoreTestActivity"
-            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|uiMode|density"
-            android:exported="false"
-            android:screenOrientation="sensorLandscape"
-            android:theme="@style/Theme.EmberSX.Fullscreen" />
     </application>
 </manifest>

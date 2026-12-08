@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Só no build de debug: ferramentas de desenvolvimento (Configurações → Avançado → Diagnóstico). -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <!-- BIOS sozinho, sem jogo (teste do núcleo do PCSX2). -->
+        <activity
+            android:name="app.embersx.core.CoreTestActivity"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|uiMode|density"
+            android:exported="false"
+            android:screenOrientation="sensorLandscape"
+            android:theme="@style/Theme.EmberSX.Fullscreen" />
+    </application>
+</manifest>
