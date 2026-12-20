@@ -295,6 +295,7 @@ private fun DiagnosticsSection() {
             runTool { log -> app.embersx.core.JitBisect.run(context.applicationContext, log) }
         }) { Text("Diagnosticar o recompilador do EE (~2 min)") }
         HelpText("O log detalhado sai em: adb logcat -s PS2Core")
+        RecFallbackField()
         lines.forEach { Text(it, style = MaterialTheme.typography.bodySmall) }
         result?.let {
             Text(
@@ -302,6 +303,38 @@ private fun DiagnosticsSection() {
                 color = if (it) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.error,
             )
         }
+    }
+}
+
+/**
+ * Grupos do EE forçados ao interpretador no próximo jogo aberto: isola um defeito visual no próprio
+ * jogo (se o defeito some com "fpu", o culpado é o JIT da FPU; "fpu:mul:madd" estreita por operação).
+ */
+@Composable
+private fun RecFallbackField() {
+    val app = EmberApp.instance
+    var text by remember { mutableStateOf(app.prefs.coreRecFallback) }
+    Column(Modifier.padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text("Forçar no interpretador (EE)", style = MaterialTheme.typography.titleSmall)
+        androidx.compose.material3.OutlinedTextField(
+            value = text,
+            onValueChange = { text = it; app.prefs.coreRecFallback = it },
+            singleLine = true,
+            placeholder = { Text("vazio = JIT completo") },
+            modifier = Modifier.fillMaxWidth(),
+        )
+        androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            for (preset in listOf("", "fpu", "cop2", "fpu,cop2")) {
+                OutlinedButton(onClick = { text = preset; app.prefs.coreRecFallback = preset }) {
+                    Text(preset.ifEmpty { "nenhum" })
+                }
+            }
+        }
+        HelpText(
+            "Vale no próximo jogo aberto. Grupos: arith, shift, move, multdiv, branch, cop0, loadstore, mmi, " +
+                "fpu, cop2. Por operação: fpu:add:mul:madd (add sub mul div sqrt rsqrt adda suba mula madd msub " +
+                "madda msuba abs neg mov max min cvtw ceq clt cle cf...).",
+        )
     }
 }
 

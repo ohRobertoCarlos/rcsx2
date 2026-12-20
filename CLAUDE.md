@@ -201,7 +201,11 @@ EE) foram validados.
 - Harness `fpu`/`fpuops` (`tests/arm64`): bit a bit (0 ULP, flags iguais), inclusive operandos
   especiais no clamp 2 ou 3. No clamp padrão (1) o JIT não grampeia as entradas (ver "Modo de clamp").
 - Bisseção no aparelho: grupo `fpu` do fallback (Diagnóstico) põe COP1 + LWC1/SWC1 no interpretador.
-- Ainda não medido no aparelho (ganho e imagem).
+- No aparelho (dez/2026): o gramado do SLPM-66374 (base do Bomba Patch), que às vezes piscava em
+  verde/preto, ficou estável com a FPU em JIT (a FMA e os guard bits do interpretador antigo são os
+  suspeitos). Ganho de desempenho ainda não medido.
+- Diagnóstico (debug): "Forçar no interpretador (EE)" (`AppPrefs.coreRecFallback`, aplicado no boot
+  por `Pcsx2Backend`) põe grupos do EE no interpretador durante o jogo (`fpu`, `fpu:mul:madd`, `cop2`...).
 
 ## Validação sem aparelho
 - O usuário não tem mais o S25. O emulador Android do SDK (AVD x86_64 com tradução ARM) cai nesta

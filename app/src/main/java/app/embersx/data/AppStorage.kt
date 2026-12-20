@@ -90,6 +90,14 @@ class AppPrefs(context: Context) {
         get() = sp.getBoolean("core_hw_renderer", true)
         set(v) = sp.edit().putBoolean("core_hw_renderer", v).apply()
 
+    /**
+     * Diagnóstico (só no build de debug): grupos de instruções do EE forçados ao interpretador no boot
+     * de cada jogo (sintaxe do EERecFallback: "fpu", "fpu:mul:madd", "cop2,mmi"...). Vazio = JIT completo.
+     */
+    var coreRecFallback: String
+        get() = if (app.embersx.BuildConfig.DEBUG) sp.getString("core_rec_fallback", "")!! else ""
+        set(v) = sp.edit().putString("core_rec_fallback", v.trim()).apply()
+
     /** Núcleo PCSX2: modo dos VUs (Ps2Core.VuMode.name). Padrão: JIT nos dois VUs + MTVU. */
     var coreVuMode: String
         get() = sp.getString("core_vu_mode", "JIT_MTVU")!!

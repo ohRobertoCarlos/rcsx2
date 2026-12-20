@@ -88,6 +88,7 @@ object Pcsx2Backend : EmuBackend {
             ?: Ps2Core.setPerformanceOverlay(false) // a tela tem o próprio overlay
             ?: Ps2Core.setHardwareRenderer(app.prefs.coreHardwareRenderer)
             ?: Ps2Core.setVuMode(runCatching { Ps2Core.VuMode.valueOf(app.prefs.coreVuMode) }.getOrDefault(Ps2Core.VuMode.JIT_MTVU))
+            ?: Ps2Core.setRecFallback(app.prefs.coreRecFallback)
             ?: Ps2Core.applyEmuSettings(settings)
         if (err != null) {
             runCatching { android.os.ParcelFileDescriptor.adoptFd(fd).close() }
