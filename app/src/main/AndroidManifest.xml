@@ -9,6 +9,13 @@
     <uses-permission android:name="android.permission.VIBRATE" />
     <!-- Só para enviar dados de uso e erros, quando o usuário consente (Configurações → Privacidade). -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Abrir o painel rápido (atalho Smart View/Transmitir) pelo ícone de TV, quando o Smart View não abre direto. -->
+    <uses-permission android:name="android.permission.EXPAND_STATUS_BAR" />
+
+    <!-- Painel de transmissão da Samsung (Smart View), aberto pelo ícone de TV da biblioteca. -->
+    <queries>
+        <package android:name="com.samsung.android.smartmirroring" />
+    </queries>
 
     <application
         android:name=".EmberApp"

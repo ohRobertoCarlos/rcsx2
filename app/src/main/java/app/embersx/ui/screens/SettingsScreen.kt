@@ -84,6 +84,7 @@ import app.embersx.data.GameEntry
 import app.embersx.data.SaveStateManager
 import app.embersx.emu.TouchLayoutEditorActivity
 import app.embersx.ui.components.AudioSettings
+import app.embersx.ui.components.TvSettings
 import app.embersx.ui.components.ChipGroup
 import app.embersx.ui.components.ControlsSettings
 import app.embersx.ui.components.EmuSettingsEditor
@@ -213,7 +214,7 @@ fun ColumnScope.CategoryContent(
     val update: (app.embersx.data.EmuSettings) -> Unit = { next -> app.settings.updateGlobal { next } }
     run {
         when (category) {
-            SettingsCategory.VIDEO -> VideoSettings(settings, onChange = update)
+            SettingsCategory.VIDEO -> { VideoSettings(settings, onChange = update); TvSettings() }
             SettingsCategory.AUDIO -> AudioSettings(settings, update)
             SettingsCategory.CONTROLS -> {
                 ControlsSettings(settings, update)

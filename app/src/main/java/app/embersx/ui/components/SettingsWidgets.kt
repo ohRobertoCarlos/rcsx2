@@ -24,6 +24,10 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
@@ -205,6 +209,51 @@ fun VideoSettings(s: EmuSettings, showPresets: Boolean = true, onChange: (EmuSet
             onChange(s.copy(showPerformanceOverlay = it))
         }
     }
+}
+
+/** Modo TV (segunda tela por cabo USB-C → HDMI ou Miracast). Preferências do app, não por jogo. */
+@Composable
+fun TvSettings() {
+    val prefs = app.embersx.EmberApp.instance.prefs
+    var output by remember { mutableStateOf(prefs.tvOutputRes) }
+    var quality by remember { mutableStateOf(prefs.tvQuality) }
+    var controls by remember { mutableStateOf(prefs.tvControlLayout) }
+    var dim by remember { mutableStateOf(prefs.tvDimPhone) }
+    if (!rememberTvAvailable()) {
+        SettingsGroup("Jogar na TV") {
+            Text(
+                "Este aparelho não suporta transmitir para a TV: o sistema não tem transmissão sem fio (Miracast). " +
+                    "Se ele tiver saída de vídeo pela USB-C, ligue a TV por cabo HDMI e as opções aparecem aqui.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp),
+            )
+        }
+        return
+    }
+    SettingsGroup("Jogar na TV") {
+        Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
+            ChipGroup(app.embersx.emu.tv.TvOutputRes.entries, output, { it.label }, title = "Resolução de saída") {
+                output = it; prefs.tvOutputRes = it
+            }
+            ChipGroup(app.embersx.emu.tv.TvQuality.entries, quality, { it.label }, title = "Qualidade na TV") {
+                quality = it; prefs.tvQuality = it
+            }
+            HelpText(quality.detail)
+            ChipGroup(app.embersx.emu.tv.TvControlLayout.entries, controls, { it.label }, title = "Celular durante a transmissão") {
+                controls = it; prefs.tvControlLayout = it
+            }
+            HelpText("Automático: painel (menu, salvar, carregar) com um controle conectado; controles na tela sem ele.")
+        }
+        SwitchRow("Escurecer o celular", "Economiza bateria enquanto o jogo está na TV; toque para clarear", dim) {
+            dim = it; prefs.tvDimPhone = it
+        }
+    }
+    HelpText(
+        "Ligue a TV por cabo USB-C → HDMI ou pelo Miracast (Smart View, Screen Share...) e use \"Jogar na TV\" no menu do jogo. " +
+            "Só a imagem e o som do jogo vão para a TV. O áudio segue o Android: no HDMI e no Miracast ele vai junto.",
+        Modifier.padding(top = 8.dp, start = 4.dp),
+    )
 }
 
 @Composable

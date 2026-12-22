@@ -27,6 +27,12 @@ class EmberApp : Application() {
     lateinit var controllers: app.embersx.input.ControllerMonitor private set
     lateinit var uiMode: app.embersx.input.UiModeController private set
 
+    /** TVs conectadas como segunda tela (cabo/Miracast): ícone da biblioteca e tela de jogo. */
+    val tvDisplays by lazy { app.embersx.emu.tv.TvDisplays(this).also { it.start() } }
+
+    /** O aparelho transmite sem fio (Miracast)? Sem isso, "Jogar na TV" só aparece com uma TV no cabo. */
+    val tvWireless by lazy { app.embersx.emu.tv.TvSupport.wireless(this) }
+
     override fun onCreate() {
         super.onCreate()
         instance = this

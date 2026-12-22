@@ -49,6 +49,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
@@ -212,6 +213,7 @@ fun ConsoleHome(
                 tabs = HomeTab.entries.map { it.label },
                 selected = tab.ordinal,
                 onSelect = { openTab(HomeTab.entries[it]) },
+                onCastClosed = { focusTick++ },
             )
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 when {
@@ -283,7 +285,7 @@ fun ConsoleHome(
 
 /** Barra do modo console: abas (L1/R1) à esquerda, controle, bateria e hora à direita. */
 @Composable
-fun ConsoleTopBar(tabs: List<String>, selected: Int, onSelect: (Int) -> Unit) {
+fun ConsoleTopBar(tabs: List<String>, selected: Int, onSelect: (Int) -> Unit, onCastClosed: () -> Unit = {}) {
     Row(
         Modifier.fillMaxWidth().height(56.dp).background(EmberTokens.panel).padding(horizontal = 24.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -293,7 +295,8 @@ fun ConsoleTopBar(tabs: List<String>, selected: Int, onSelect: (Int) -> Unit) {
         tabs.forEachIndexed { i, label ->
             val sel = i == selected
             Column(
-                Modifier.clickable { onSelect(i) }.padding(horizontal = 12.dp, vertical = 6.dp),
+                // Abas trocam com L1/R1; o foco (↑ a partir do conteúdo) só para no ícone da TV.
+                Modifier.focusProperties { canFocus = false }.clickable { onSelect(i) }.padding(horizontal = 12.dp, vertical = 6.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 Text(
@@ -307,6 +310,7 @@ fun ConsoleTopBar(tabs: List<String>, selected: Int, onSelect: (Int) -> Unit) {
         }
         ButtonGlyph(UiAction.TAB_NEXT)
         Spacer(Modifier.weight(1f))
+        app.embersx.ui.components.CastButton(onDialogClosed = onCastClosed)
         StatusIcons()
     }
 }

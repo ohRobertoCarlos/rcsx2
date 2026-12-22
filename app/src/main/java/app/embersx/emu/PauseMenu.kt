@@ -66,6 +66,7 @@ import app.embersx.ui.components.AudioSettings
 import app.embersx.ui.components.ControlsSettings
 import app.embersx.ui.components.HelpText
 import app.embersx.ui.components.VideoSettings
+import app.embersx.ui.components.TvSettings
 import java.text.DateFormat
 import java.util.Date
 import app.embersx.ui.components.EmberButton
@@ -92,6 +93,9 @@ fun PauseMenu(
     onEditTouchLayout: () -> Unit,
     onResume: () -> Unit,
     onExit: () -> Unit,
+    /** Jogo na TV agora; o item alterna entre "Jogar na TV" e "Voltar para o celular". */
+    onTv: Boolean = false,
+    onToggleTv: (() -> Unit)? = null,
 ) {
     val console = LocalUiMode.current == UiMode.CONSOLE
     var tab by remember { mutableStateOf(MenuTab.SAVE) }
@@ -122,6 +126,7 @@ fun PauseMenu(
                         ) { tab = t }
                     }
                     Spacer(Modifier.height(6.dp))
+                    if (onToggleTv != null) MenuItem(if (onTv) "Voltar para o celular" else "Jogar na TV", selected = false) { onToggleTv() }
                     MenuItem("Reiniciar", selected = false, icon = Icons.Filled.Refresh) { confirm = "reset" }
                     MenuItem("Sair do jogo", selected = false, danger = true) { confirm = "exit" }
                 }
@@ -141,6 +146,7 @@ fun PauseMenu(
                         MenuTab.VIDEO -> Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp)) {
                             VideoSettings(settings, showPresets = false, onChange = onSettingsChange)
                             ApplyButtons(onSaveForGame, onSaveAsDefault)
+                            if (onToggleTv != null) TvSettings()
                         }
                         MenuTab.CONTROLS -> Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp)) {
                             ControlsSettings(settings, onSettingsChange)

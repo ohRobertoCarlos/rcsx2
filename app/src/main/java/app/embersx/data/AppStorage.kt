@@ -175,6 +175,29 @@ class AppPrefs(context: Context) {
         get() = sp.getBoolean("ui_quick_save", false)
         set(v) = sp.edit().putBoolean("ui_quick_save", v).apply()
 
+    // ---- Jogar na TV (segunda tela por cabo/Miracast)
+    var tvOutputRes: app.embersx.emu.tv.TvOutputRes
+        get() = enumPref("tv_output_res", app.embersx.emu.tv.TvOutputRes.AUTO)
+        set(v) = sp.edit().putString("tv_output_res", v.name).apply()
+
+    var tvQuality: app.embersx.emu.tv.TvQuality
+        get() = enumPref("tv_quality", app.embersx.emu.tv.TvQuality.SAME)
+        set(v) = sp.edit().putString("tv_quality", v.name).apply()
+
+    var tvControlLayout: app.embersx.emu.tv.TvControlLayout
+        get() = enumPref("tv_controls", app.embersx.emu.tv.TvControlLayout.AUTO)
+        set(v) = sp.edit().putString("tv_controls", v.name).apply()
+
+    /** Escurecer a tela do celular enquanto o jogo está na TV (volta ao tocar). */
+    var tvDimPhone: Boolean
+        get() = sp.getBoolean("tv_dim", true)
+        set(v) = sp.edit().putBoolean("tv_dim", v).apply()
+
+    /** Com uma TV conectada (segunda tela), o jogo já abre nela. */
+    var tvAutoStart: Boolean
+        get() = sp.getBoolean("tv_auto_start", true)
+        set(v) = sp.edit().putBoolean("tv_auto_start", v).apply()
+
     private inline fun <reified E : Enum<E>> enumPref(key: String, default: E): E =
         sp.getString(key, null)?.let { runCatching { enumValueOf<E>(it) }.getOrNull() } ?: default
 }

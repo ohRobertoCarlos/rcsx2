@@ -46,6 +46,18 @@ foco via `LocalIndication`, por isso os botões são `EmberButton`/`EmberOutline
 `EmberDialog` trata o controle na própria janela. Telas: `ui/console/ConsoleHome.kt`, `SettingsPaneScreen`
 (duas colunas no console e com largura ≥ 840 dp), `PauseMenu` nos dois modos. Prefs em Sistema → Interface.
 
+## Jogar na TV (modo A da spec §7.2)
+`emu/tv/`: `TvDisplays` (displays da categoria PRESENTATION, cabo/Miracast), `TvPresentation` (Presentation
+sem foco nem toque: a entrada fica no celular, SurfaceView com proporção), `TvMath` (modo da TV, escala
+interna por altura, painel × controles na tela; testes em `test/emu/tv`). A `EmulationActivity` troca a
+superfície do núcleo (`Ps2Core.setSurface`, sem mudança no core), escurece o celular após 15 s; com o menu aberto esconde a Presentation (`tvMirror`: a TV espelha o
+celular e mostra o menu, o núcleo desenha no celular) e, se a TV
+cair, pausa e volta ao celular (reconecta sozinha se o mesmo display voltar). Prefs `AppPrefs.tv*`, UI em
+`TvSettings` (Vídeo e menu de pausa). Ícone de TV na barra superior da biblioteca (dois modos, `ui/components/TvCast.kt`):
+o app não pode conectar Miracast sozinho (CONFIGURE_WIFI_DISPLAY é do sistema), então abre o painel do aparelho
+(Smart View/Transmitir); o ícone e as opções só aparecem com suporte (`TvSupport.wireless`: Smart View nos Samsung,
+`config_enableWifiDisplay` nos outros) ou com uma TV já ligada no cabo; sem isso, Vídeo mostra um aviso. `AppPrefs.tvAutoStart` manda o jogo para a TV assim que ela aparece. Modos B (app receptor + WebRTC) e C (Cast) não implementados.
+
 ## Privacidade e telemetria (LGPD)
 - **Telemetria desligada por enquanto** (`app.telemetry=false` no gradle.properties → `BuildConfig.TELEMETRY_ENABLED`):
   sem coleta, sem a opção de compartilhar na tela, textos legais na variante `[[sem-coleta]]`

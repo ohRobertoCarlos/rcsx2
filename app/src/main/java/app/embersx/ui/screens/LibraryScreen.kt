@@ -66,6 +66,7 @@ import app.embersx.AppInfo
 import app.embersx.EmberApp
 import app.embersx.data.GameEntry
 import app.embersx.data.SaveStateManager
+import app.embersx.ui.components.CastButton
 import app.embersx.ui.components.ChipGroup
 import app.embersx.ui.components.CoverArt
 import app.embersx.ui.components.DialogButton
@@ -143,6 +144,7 @@ fun LibraryScreen(
             } else {
                 Text(AppInfo.name, style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
             }
+            if (!searching) CastButton()
             IconButton(onClick = { searching = !searching; if (!searching) query = "" }) {
                 Icon(if (searching) Icons.Filled.Close else Icons.Filled.Search, if (searching) "Fechar busca" else "Buscar")
             }

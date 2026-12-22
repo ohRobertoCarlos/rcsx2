@@ -6,6 +6,15 @@ import android.os.SystemClock
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.SurfaceHolder
+import android.util.Log
+import android.view.Display
+import android.view.Surface
+import app.embersx.emu.tv.TvDisplays
+import app.embersx.ui.components.TvConnect
+import app.embersx.emu.tv.TvMath
+import app.embersx.emu.tv.TvMode
+import app.embersx.emu.tv.TvPresentation
+import app.embersx.emu.tv.TvQuality
 import android.view.SurfaceView
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
@@ -13,7 +22,12 @@ import androidx.activity.addCallback
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -24,6 +38,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -32,7 +47,9 @@ import app.embersx.input.LocalUiActions
 import app.embersx.input.UiActionDispatcher
 import app.embersx.input.UiInputRouter
 import app.embersx.ui.components.DialogButton
+import app.embersx.ui.components.EmberButton
 import app.embersx.ui.components.EmberDialog
+import app.embersx.ui.components.EmberOutlinedButton
 import app.embersx.ui.components.ModePrompts
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -58,6 +75,7 @@ import app.embersx.telemetry.GameRef
 import app.embersx.telemetry.SessionTracker
 import app.embersx.telemetry.Telemetry
 import app.embersx.ui.theme.EmberTheme
+import app.embersx.ui.theme.EmberTokens
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
@@ -65,7 +83,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 
-class EmulationActivity : ComponentActivity(), SurfaceHolder.Callback {
+class EmulationActivity : ComponentActivity() {
     private val app get() = EmberApp.instance
     private lateinit var gameUri: String
     private lateinit var fileName: String
@@ -88,6 +106,31 @@ class EmulationActivity : ComponentActivity(), SurfaceHolder.Callback {
     private var touchCustom by mutableStateOf(TouchCustom())
     private var session: SessionTracker? = null
 
+    // Saída de vídeo: celular ou TV (segunda tela por cabo/Miracast, especificação §7.2 modo A).
+    private val tvDisplays get() = app.tvDisplays
+    /** Displays já vistos: um novo (TV conectada agora, ou já ligada ao abrir o jogo) recebe o jogo. */
+    private val seenDisplays = HashSet<Int>()
+    private var tvList by mutableStateOf<List<Display>>(emptyList())
+    private var onTv by mutableStateOf(false)
+    /**
+     * Menu aberto com o jogo na TV: a Presentation fica escondida e a TV volta a espelhar o celular,
+     * então o menu (e o app) aparecem na TV; o núcleo desenha na superfície do celular enquanto isso.
+     */
+    private var tvMirror by mutableStateOf(false)
+    private val outputIsTv get() = onTv && !tvMirror
+    private var tvInfo by mutableStateOf("")
+    private var tvChooser by mutableStateOf(false)
+    private var tv: TvPresentation? = null
+    private var tvDisplay: Display? = null
+    private var tvHeight = 1080
+    /** TV que caiu sem o usuário pedir: o jogo volta para ela quando reconectar. */
+    private var tvLostName: String? = null
+    private var appliedTvQuality: TvQuality? = null
+    private var phoneSurface: Surface? = null
+    private var tvSurface: Surface? = null
+    private var lastTouch = 0L
+    private var dimmed = false
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         gameUri = intent.getStringExtra(EXTRA_URI) ?: return finish()
@@ -104,7 +147,9 @@ class EmulationActivity : ComponentActivity(), SurfaceHolder.Callback {
         }
 
         settings = app.settings.effectiveFor(serial)
-        val surfaceView = SurfaceView(this).apply { holder.addCallback(this@EmulationActivity) }
+        val surfaceView = SurfaceView(this).apply { holder.addCallback(phoneCallback) }
+        lifecycleScope.launch { tvDisplays.displays.collect(::onDisplaysChanged) }
+        lifecycleScope.launch { dimLoop() }
 
         setContent {
             EmberTheme {
@@ -153,7 +198,7 @@ class EmulationActivity : ComponentActivity(), SurfaceHolder.Callback {
             coreName = core.displayName
             app.prefs.markPlayed(gameUri)
             // Configurações mudadas no menu durante o boot.
-            if (settings != startSettings) core.applySettings(settings)
+            if (settings != startSettings || onTv) core.applySettings(coreSettings())
             if (loadSlot != null) {
                 val e = withContext(Dispatchers.IO) {
                     core.loadState(app.saveStates.slotFile(serial, loadSlot, core).path)
@@ -219,6 +264,8 @@ class EmulationActivity : ComponentActivity(), SurfaceHolder.Callback {
 
     override fun onDestroy() {
         super.onDestroy()
+        tv?.dismiss()
+        tv = null
         // Saída não planejada (ex.: sistema fechou a Activity): ao menos grava os memory cards.
         if (started && !exiting && isFinishing) {
             endSession("destroyed")
@@ -245,10 +292,138 @@ class EmulationActivity : ComponentActivity(), SurfaceHolder.Callback {
 
     // ------------------------------------------------------------------ superfície de vídeo
 
-    override fun surfaceCreated(holder: SurfaceHolder) = core.setSurface(holder.surface)
-    override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) =
-        core.setSurface(holder.surface)
-    override fun surfaceDestroyed(holder: SurfaceHolder) = core.setSurface(null)
+    // O núcleo desenha numa superfície só: a do celular ou a da TV. Cada SurfaceView guarda a sua e só
+    // repassa ao núcleo se for a saída atual (a troca passa pela thread da CPU em nativeSetSurface).
+
+    private val phoneCallback = object : SurfaceHolder.Callback {
+        override fun surfaceCreated(holder: SurfaceHolder) { phoneSurface = holder.surface; if (!outputIsTv) core.setSurface(holder.surface) }
+        override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
+            phoneSurface = holder.surface; if (!outputIsTv) core.setSurface(holder.surface)
+        }
+        override fun surfaceDestroyed(holder: SurfaceHolder) { phoneSurface = null; if (!outputIsTv) core.setSurface(null) }
+    }
+
+    private val tvCallback = object : SurfaceHolder.Callback {
+        override fun surfaceCreated(holder: SurfaceHolder) { tvSurface = holder.surface; if (outputIsTv) core.setSurface(holder.surface) }
+        override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
+            tvSurface = holder.surface; if (outputIsTv) core.setSurface(holder.surface)
+        }
+        // A TV caiu (o sistema fecha a Presentation sozinho): larga a janela antes que ela suma.
+        override fun surfaceDestroyed(holder: SurfaceHolder) { tvSurface = null; if (outputIsTv) core.setSurface(null) }
+    }
+
+    private fun applySurface() = core.setSurface(if (outputIsTv) tvSurface else phoneSurface)
+
+    /** Menu aberto ou fechado com o jogo na TV: troca entre espelhar o celular e o jogo em tela cheia. */
+    private fun mirrorTv(mirror: Boolean) {
+        if (!onTv || mirror == tvMirror) return
+        tvMirror = mirror
+        if (mirror) tv?.hide() else tv?.show()
+        applySurface() // a outra superfície chega pelo callback quando for (re)criada
+    }
+
+    /** Configurações que vão ao núcleo: na TV, a resolução interna segue o preset do modo TV. */
+    private fun coreSettings(): EmuSettings =
+        if (onTv) settings.copy(resolution = TvMath.scaleFor(tvHeight, app.prefs.tvQuality, settings.resolution)) else settings
+
+    private fun applyCoreSettings() {
+        appliedTvQuality = if (onTv) app.prefs.tvQuality else null
+        if (started) core.applySettings(coreSettings())
+    }
+
+    // ------------------------------------------------------------------ TV
+
+    private fun onDisplaysChanged(list: List<Display>) {
+        tvList = list
+        val current = tvDisplay
+        if (onTv && current != null && list.none { it.displayId == current.displayId }) {
+            Log.i("PS2Core", "TV desconectada durante o jogo: pausado, imagem de volta no celular")
+            tvLostName = current.name
+            stopTv()
+            if (started && !menuOpen) openMenu()
+            notice = "TV desconectada: jogo pausado. Ele volta para a TV quando ela reconectar."
+        } else if (!onTv && tvLostName != null) {
+            // Miracast costuma voltar com outro id: reconhece a TV pelo nome.
+            list.firstOrNull { it.name == tvLostName }?.let {
+                startTv(it)
+                notice = "TV reconectada"
+            }
+        } else if (!onTv && app.prefs.tvAutoStart) {
+            // TV conectada pelo ícone da biblioteca ou pelo painel do sistema: o jogo vai para ela.
+            list.firstOrNull { it.displayId !in seenDisplays }?.let { startTv(it) }
+        }
+        seenDisplays.retainAll(list.map { it.displayId }.toSet())
+        seenDisplays.addAll(list.map { it.displayId })
+    }
+
+    private fun startTv(d: Display) {
+        if (onTv) return
+        val mode = TvMath.pickMode(TvDisplays.modesOf(d), app.prefs.tvOutputRes)
+        val p = TvPresentation(this, d, mode?.id, core.surfaceAspect(settings), tvCallback)
+        try {
+            p.show()
+        } catch (e: WindowManager.InvalidDisplayException) {
+            notice = "A TV não aceitou a imagem (${e.message})"
+            return
+        }
+        val m = mode ?: TvMode(0, d.mode.physicalWidth, d.mode.physicalHeight, d.mode.refreshRate)
+        tv = p
+        tvDisplay = d
+        tvLostName = null
+        tvHeight = m.height
+        tvInfo = "${d.name} · ${m.width}×${m.height} · ${"%.0f".format(m.refresh)} Hz"
+        onTv = true
+        tvMirror = false
+        if (menuOpen) mirrorTv(true) // escolhido no menu: a TV mostra o menu até continuar o jogo
+        applySurface() // a superfície da TV chega pelo tvCallback; até lá o núcleo fica sem janela
+        applyCoreSettings()
+        lastTouch = SystemClock.uptimeMillis()
+        Log.i("PS2Core", "Jogo na TV: $tvInfo")
+    }
+
+    private fun stopTv() {
+        if (!onTv) return
+        onTv = false
+        tvMirror = false
+        val p = tv
+        tv = null
+        tvDisplay = null
+        applySurface() // solta a janela da TV antes de fechá-la; a do celular volta com o SurfaceView
+        p?.dismiss()
+        applyCoreSettings()
+        setDimmed(false)
+    }
+
+    private fun toggleTv() {
+        when {
+            onTv -> { tvLostName = null; stopTv(); notice = "Jogo de volta no celular" }
+            tvList.size == 1 -> startTv(tvList[0])
+            else -> tvChooser = true // lista de TVs, ou o guia quando não há nenhuma
+        }
+    }
+
+    /** Escurece o celular depois de 15 s sem toque enquanto o jogo está na TV (economiza bateria). */
+    private suspend fun dimLoop() {
+        while (true) {
+            delay(1000)
+            val idle = SystemClock.uptimeMillis() - lastTouch > 15_000
+            setDimmed(onTv && app.prefs.tvDimPhone && !menuOpen && !tvChooser && idle)
+        }
+    }
+
+    private fun setDimmed(d: Boolean) {
+        if (d == dimmed) return
+        dimmed = d
+        window.attributes = window.attributes.apply {
+            screenBrightness = if (d) 0.02f else WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+        }
+    }
+
+    override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+        lastTouch = SystemClock.uptimeMillis()
+        setDimmed(false)
+        return super.dispatchTouchEvent(ev)
+    }
 
     // ------------------------------------------------------------------ menu
 
@@ -258,6 +433,7 @@ class EmulationActivity : ComponentActivity(), SurfaceHolder.Callback {
         selectHeld = false
         menuOpen = true
         core.setPaused(true)
+        mirrorTv(true)
         pad.reset()
         refreshSlots()
     }
@@ -265,6 +441,9 @@ class EmulationActivity : ComponentActivity(), SurfaceHolder.Callback {
     private fun closeMenu() {
         router.reset()
         menuOpen = false
+        mirrorTv(false)
+        lastTouch = SystemClock.uptimeMillis()
+        if (onTv && app.prefs.tvQuality != appliedTvQuality) applyCoreSettings() // mudou no menu
         if (started) core.setPaused(false)
     }
 
@@ -275,7 +454,8 @@ class EmulationActivity : ComponentActivity(), SurfaceHolder.Callback {
 
     private fun updateSettings(next: EmuSettings) {
         settings = next
-        if (started) core.applySettings(next)
+        tv?.setAspect(core.surfaceAspect(next))
+        applyCoreSettings()
     }
 
     private fun saveSlot(slot: Int) {
@@ -368,15 +548,20 @@ class EmulationActivity : ComponentActivity(), SurfaceHolder.Callback {
     private fun Screen(surfaceView: SurfaceView) {
         Box(Modifier.fillMaxSize().background(Color.Black)) {
             val aspect = core.surfaceAspect(settings)
-            AndroidView(
+            // Na TV o celular não desenha o jogo (o SurfaceView sai e o núcleo usa a janela da TV).
+            if (!outputIsTv) AndroidView(
                 factory = { surfaceView },
                 modifier = if (aspect == null) Modifier.fillMaxSize()
                 else Modifier.align(Alignment.Center).aspectRatio(aspect, matchHeightConstraintsFirst = aspect < 2f),
             )
+            val tvPanel = onTv && TvMath.usePanel(app.prefs.tvControlLayout, gamepadActive)
+            if (onTv && !menuOpen && started) TvControlScreen(tvPanel)
 
-            if (settings.touchControls && !gamepadActive && !menuOpen && started) {
+            val showTouch = if (onTv) !tvPanel else settings.touchControls && !gamepadActive
+            if (showTouch && !menuOpen && started) {
                 TouchControls(
-                    opacity = settings.touchOpacity,
+                    // Na TV não há imagem atrás: controles bem visíveis.
+                    opacity = if (onTv) maxOf(settings.touchOpacity, 0.9f) else settings.touchOpacity,
                     scale = settings.touchScale,
                     vibrate = settings.vibration,
                     onButtons = { pad.touchButtons = it },
@@ -398,18 +583,16 @@ class EmulationActivity : ComponentActivity(), SurfaceHolder.Callback {
                     modifier = Modifier.align(Alignment.TopCenter).padding(top = 6.dp).size(40.dp)
                         .background(Color.Black.copy(alpha = 0.35f), CircleShape),
                 ) { Icon(Icons.Filled.Menu, "Menu", tint = Color.White) }
+                if (!onTv && tvList.isNotEmpty()) {
+                    androidx.compose.material3.TextButton(
+                        onClick = ::toggleTv,
+                        modifier = Modifier.align(Alignment.TopEnd).padding(top = 6.dp, end = 12.dp)
+                            .background(Color.Black.copy(alpha = 0.35f), RoundedCornerShape(EmberTokens.cornerSmall)),
+                    ) { Text("Jogar na TV", color = Color.White) }
+                }
             }
 
             if (settings.showPerformanceOverlay && started && !menuOpen) PerformanceOverlay(Modifier.align(Alignment.TopStart))
-
-            notice?.let { msg ->
-                LaunchedEffect(msg) { delay(2500); notice = null }
-                Text(
-                    msg, color = Color.White,
-                    modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 64.dp)
-                        .background(Color.Black.copy(alpha = 0.7f), RoundedCornerShape(12.dp)).padding(12.dp, 8.dp),
-                )
-            }
 
             if (menuOpen) {
                 PauseMenu(
@@ -429,10 +612,54 @@ class EmulationActivity : ComponentActivity(), SurfaceHolder.Callback {
                     },
                     onResume = ::closeMenu,
                     onExit = ::exitGame,
+                    onTv = onTv,
+                    // Sem Miracast e sem TV no cabo, o menu não oferece "Jogar na TV".
+                    onToggleTv = if (app.tvWireless || tvList.isNotEmpty() || onTv) ::toggleTv else null,
                 )
                 // Troca automática de modo: no jogo, só com o menu aberto (nunca interrompe a partida).
                 ModePrompts()
             }
+
+            notice?.let { msg ->
+                LaunchedEffect(msg) { delay(2500); notice = null }
+                Text(
+                    msg, color = Color.White,
+                    modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 64.dp)
+                        .background(Color.Black.copy(alpha = 0.7f), RoundedCornerShape(12.dp)).padding(12.dp, 8.dp),
+                )
+            }
+
+        }
+
+        if (tvChooser) {
+            EmberDialog(
+                title = if (tvList.isEmpty()) "Nenhuma TV encontrada" else "Jogar na TV",
+                text = if (tvList.isEmpty()) {
+                    "• Ligue um cabo USB-C → HDMI (o celular precisa ter saída de vídeo pela USB-C).\n" +
+                        "• Ou ative a transmissão sem fio (Smart View, Screen Share, Transmitir tela) e escolha a sua TV. " +
+                        "Com ela ligada, volte aqui: a TV aparece nesta lista.\n\n" +
+                        "O espelhamento comum mostra a tela toda; por aqui só a imagem e o som do jogo vão para a TV."
+                } else "Escolha onde mostrar o jogo. O celular vira o controle.",
+                confirm = if (tvList.isEmpty()) {
+                    DialogButton("Buscar dispositivos") {
+                        tvChooser = false
+                        notice = when (TvConnect.openSystemCast(this@EmulationActivity)) {
+                            TvConnect.Opened.QUICK_PANEL -> "Toque em Smart View (ou Transmitir) e escolha a TV"
+                            TvConnect.Opened.NOTHING -> "Use o atalho Smart View/Transmitir do painel rápido"
+                            else -> null
+                        }
+                    }
+                } else DialogButton("Fechar") { tvChooser = false },
+                dismiss = if (tvList.isEmpty()) DialogButton("Fechar") { tvChooser = false } else null,
+                onDismissRequest = { tvChooser = false },
+                extra = if (tvList.isEmpty()) null else ({
+                    tvList.forEach { d ->
+                        EmberOutlinedButton(onClick = { tvChooser = false; startTv(d) }, modifier = Modifier.fillMaxWidth()) {
+                            Text("${d.name}  ·  ${d.mode.physicalWidth}×${d.mode.physicalHeight}")
+                        }
+                    }
+                }),
+            )
         }
 
         if (askResume) {
@@ -454,6 +681,34 @@ class EmulationActivity : ComponentActivity(), SurfaceHolder.Callback {
                 dismiss = null,
                 onDismissRequest = { finish() },
             )
+        }
+    }
+
+    /** O que o celular mostra com o jogo na TV: estado da transmissão e, no modo painel, os atalhos. */
+    @Composable
+    private fun androidx.compose.foundation.layout.BoxScope.TvControlScreen(panel: Boolean) {
+        Column(
+            Modifier.align(if (panel) Alignment.Center else Alignment.TopCenter).padding(top = if (panel) 0.dp else 56.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Text("Jogando na TV", color = Color.White, style = MaterialTheme.typography.titleLarge)
+            Text(tvInfo, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+            if (panel) {
+                Spacer(Modifier.height(8.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    EmberButton(onClick = { gamepadActive = false; openMenu() }) { Text("Menu") }
+                    if (serial.isNotEmpty()) {
+                        EmberOutlinedButton(onClick = { saveSlot(1) }) { Text("Salvar (slot 1)") }
+                        EmberOutlinedButton(onClick = { loadSlot(1) }) { Text("Carregar (slot 1)") }
+                    }
+                }
+                EmberOutlinedButton(onClick = ::toggleTv) { Text("Voltar para o celular") }
+                Text(
+                    "Botão Home ou ${app.prefs.menuCombo.label} abre o menu.",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall,
+                )
+            }
         }
     }
 
