@@ -45,6 +45,7 @@ data class GameEntry(
 /** Biblioteca: pastas escolhidas via Storage Access Framework, sem permissão ampla de armazenamento. */
 class GameLibrary(private val context: Context, paths: AppPaths, private val prefs: AppPrefs) {
     private val cacheFile = File(paths.cache, "library.json")
+    private val names = GameNames(context, paths.cache)
     private val _games = MutableStateFlow(loadCache())
     val games: StateFlow<List<GameEntry>> = _games.asStateFlow()
     private val _scanning = MutableStateFlow(false)
@@ -80,11 +81,21 @@ class GameLibrary(private val context: Context, paths: AppPaths, private val pre
                     else probe(file, size, modified)
                 }
             }
-            val sorted = found.distinctBy { it.uri }.sortedBy { it.title.lowercase() }
+            val sorted = withDbNames(found.distinctBy { it.uri }).sortedBy { it.title.lowercase() }
             _games.value = sorted
             saveCache(sorted)
         } finally {
             _scanning.value = false
+        }
+    }
+
+    /** Arquivo chamado pelo serial → nome do GameDB; nos outros, o nome do arquivo. */
+    private fun withDbNames(list: List<GameEntry>): List<GameEntry> {
+        val bySerial = list.filter { GameNames.titleIsSerial(cleanTitle(it.fileName), it.serial) }
+        val found = runCatching { names.lookup(bySerial.map { it.serial }.toSet()) }.getOrDefault(emptyMap())
+        return list.map { g ->
+            val t = found[g.serial]?.takeIf { GameNames.titleIsSerial(cleanTitle(g.fileName), g.serial) } ?: cleanTitle(g.fileName)
+            if (t == g.title) g else g.copy(title = t)
         }
     }
 
@@ -118,7 +129,11 @@ class GameLibrary(private val context: Context, paths: AppPaths, private val pre
 
     private fun loadCache(): List<GameEntry> = runCatching {
         val arr = JSONArray(cacheFile.readText())
-        List(arr.length()) { GameEntry.fromJson(arr.getJSONObject(it)) }
+        List(arr.length()) { GameEntry.fromJson(arr.getJSONObject(it)) }.map { g ->
+            // Título gravado por uma versão antiga (com o serial na frente): refaz pelo nome do arquivo.
+            val t = cleanTitle(g.fileName)
+            if (g.fileName.isNotEmpty() && t != g.title && !GameNames.titleIsSerial(t, g.serial)) g.copy(title = t) else g
+        }
     }.getOrDefault(emptyList())
 
     private fun saveCache(list: List<GameEntry>) {
@@ -130,7 +145,13 @@ class GameLibrary(private val context: Context, paths: AppPaths, private val pre
     companion object {
         val EXTENSIONS = setOf("iso", "bin", "cso", "chd")
 
-        fun cleanTitle(fileName: String): String =
-            fileName.substringBeforeLast('.').replace('_', ' ').replace(Regex("\\s+"), " ").trim()
+        /** Serial na frente do nome, como o OPL nomeia: "SLUS_213.58.Naruto - Ultimate Ninja.iso". */
+        private val SERIAL_PREFIX = Regex("^[A-Za-z]{4}[ -]?\\d{3}\\.?\\d{2}\\s*[.\\- ]+\\s*")
+
+        /** Nome do arquivo sem extensão, sem "_" e sem o serial na frente (se sobrar um nome). */
+        fun cleanTitle(fileName: String): String {
+            val t = fileName.substringBeforeLast('.').replace('_', ' ').replace(Regex("\\s+"), " ").trim()
+            return SERIAL_PREFIX.replace(t, "").trim().ifEmpty { t }
+        }
     }
 }

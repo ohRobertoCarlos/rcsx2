@@ -12,9 +12,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -36,6 +34,8 @@ import app.embersx.update.UpdateResult
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import app.embersx.ui.components.EmberOutlinedButton
+import app.embersx.ui.components.EmberTextButton
 
 /** Verificação automática ao abrir o app: no máximo uma vez por dia; mostra o aviso se houver versão nova. */
 @Composable
@@ -67,8 +67,8 @@ fun UpdateDialog(info: UpdateInfo, onDismiss: () -> Unit) {
                 }
             }
         },
-        confirmButton = { TextButton(onClick = { onDismiss(); openPage(context, info.pageUrl) }) { Text("Baixar") } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Agora não") } },
+        confirmButton = { EmberTextButton(onClick = { onDismiss(); openPage(context, info.pageUrl) }) { Text("Baixar") } },
+        dismissButton = { EmberTextButton(onClick = onDismiss) { Text("Agora não") } },
     )
 }
 
@@ -90,7 +90,7 @@ fun UpdateSettings() {
             enabled,
         ) { enabled = it; prefs.updateCheckEnabled = it }
         Column(Modifier.padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            OutlinedButton(enabled = !checking, onClick = {
+            EmberOutlinedButton(enabled = !checking, onClick = {
                 checking = true
                 status = null
                 scope.launch {

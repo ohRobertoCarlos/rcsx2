@@ -13,7 +13,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -35,6 +34,7 @@ import androidx.compose.ui.unit.dp
 import app.embersx.AppInfo
 import app.embersx.EmberApp
 import kotlinx.coroutines.launch
+import app.embersx.ui.components.EmberButton
 
 /** Assistente inicial: pede o BIOS do próprio console do usuário e o valida. */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -92,7 +92,7 @@ fun SetupScreen(onDone: () -> Unit, onBack: (() -> Unit)? = null) {
                 app.bios.currentDescription?.let {
                     Card { Text("BIOS atual: $it", Modifier.padding(16.dp)) }
                 }
-                Button(onClick = { picker.launch(arrayOf("*/*")) }, enabled = !busy) {
+                EmberButton(onClick = { picker.launch(arrayOf("*/*")) }, enabled = !busy) {
                     Text("Selecionar arquivo de BIOS")
                 }
                 if (busy) CircularProgressIndicator()
@@ -104,7 +104,7 @@ fun SetupScreen(onDone: () -> Unit, onBack: (() -> Unit)? = null) {
                 }
                 if (success) {
                     Spacer(Modifier.height(8.dp))
-                    Button(onClick = onDone) { Text(if (onBack == null) "Continuar: escolher os jogos" else "Concluir") }
+                    EmberButton(onClick = onDone) { Text(if (onBack == null) "Continuar: escolher os jogos" else "Concluir") }
                 }
             }
         }

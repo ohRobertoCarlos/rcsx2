@@ -25,7 +25,7 @@ se quiser instalar como app separado, `app.id`. `app.sourceUrl` aparece em Confi
 `res/drawable/ic_launcher_{background,foreground}.xml`; prévia com `rsvg-convert -w 432`.
 Frente = desenho do usuário (`app/src/main/icon/ps2-original.svg`, grade de 256) com escala 0.245 sobre fundo azul; botões de
 ação só coloridos (sem os símbolos △○✕□, marca da Sony). O conversor
-cobre path/circle/rect/polygon, stroke, grupos aninhados e degradês linear/radial (inclusive em %). Tema do app: azul
+cobre path/circle/rect/polygon, stroke, grupos aninhados e degradês linear/radial (inclusive em %). Tema do app: preto fosco + azul do PS2, só cores sólidas (sem degradê), texto claro com contraste AA
 (`ui/theme/Theme.kt`, `res/values/colors.xml` app_background).
 
 ## Interface (dez/2026)
@@ -38,6 +38,13 @@ usados também no menu de pausa e nas configurações por jogo. Controles: remap
 na tela (`TouchLayoutEditorActivity`, `TouchCustom` em `AppPrefs.touchLayout`: deslocamento em dp e
 escala por elemento). Menu de pausa com Reiniciar
 (`Ps2Core.reset`) e confirmação ao sair. O núcleo demo só é usado sem a libcore.so.
+Modo console (spec em `ESPECIFICACAO-UI-MODO-CONSOLE.md`, fora do git): `input/` (UiInput: `UiAction`,
+`UiKeyMap` fixo, `StickNavigator`, `ComboDetector`/`MenuCombo`; `ControllerMonitor`; `UiModeController` +
+`ModePolicy` puro; `UiInputRouter` traduz o controle: confirmar → DPAD_CENTER, voltar → onBackPressed, o
+resto → `UiActionHandler`). Tema: `LocalUiMode`, `LocalButtonLabels`, `FocusFrameIndication` (moldura de
+foco via `LocalIndication`, por isso os botões são `EmberButton`/`EmberOutlinedButton`... e não os do M3).
+`EmberDialog` trata o controle na própria janela. Telas: `ui/console/ConsoleHome.kt`, `SettingsPaneScreen`
+(duas colunas no console e com largura ≥ 840 dp), `PauseMenu` nos dois modos. Prefs em Sistema → Interface.
 
 ## Privacidade e telemetria (LGPD)
 - **Telemetria desligada por enquanto** (`app.telemetry=false` no gradle.properties → `BuildConfig.TELEMETRY_ENABLED`):

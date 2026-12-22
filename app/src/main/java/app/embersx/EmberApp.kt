@@ -24,6 +24,8 @@ class EmberApp : Application() {
     lateinit var library: GameLibrary private set
     lateinit var memoryCards: MemoryCardManager private set
     lateinit var saveStates: SaveStateManager private set
+    lateinit var controllers: app.embersx.input.ControllerMonitor private set
+    lateinit var uiMode: app.embersx.input.UiModeController private set
 
     override fun onCreate() {
         super.onCreate()
@@ -38,6 +40,8 @@ class EmberApp : Application() {
         library = GameLibrary(this, paths, prefs)
         memoryCards = MemoryCardManager(this, paths, prefs)
         saveStates = SaveStateManager(paths)
+        controllers = app.embersx.input.ControllerMonitor(this)
+        uiMode = app.embersx.input.UiModeController(prefs, controllers)
         initializeCore()
     }
 

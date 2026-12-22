@@ -2,6 +2,7 @@ package app.embersx.emu
 
 import android.net.Uri
 import android.os.Bundle
+import android.os.SystemClock
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.SurfaceHolder
@@ -21,12 +22,18 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Menu
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import app.embersx.input.ComboDetector
+import app.embersx.input.LocalUiActions
+import app.embersx.input.UiActionDispatcher
+import app.embersx.input.UiInputRouter
+import app.embersx.ui.components.DialogButton
+import app.embersx.ui.components.EmberDialog
+import app.embersx.ui.components.ModePrompts
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -99,20 +106,31 @@ class EmulationActivity : ComponentActivity(), SurfaceHolder.Callback {
         settings = app.settings.effectiveFor(serial)
         val surfaceView = SurfaceView(this).apply { holder.addCallback(this@EmulationActivity) }
 
-        setContent { EmberTheme { Screen(surfaceView) } }
+        setContent {
+            EmberTheme {
+                CompositionLocalProvider(LocalUiActions provides router.dispatcher) { Screen(surfaceView) }
+            }
+        }
 
         onBackPressedDispatcher.addCallback(this) { if (menuOpen) closeMenu() else openMenu() }
 
-        if (settings.autoSaveStateOnExit && serial.isNotEmpty() && app.saveStates.hasAutoState(serial, core)) {
-            askResume = true
-        } else {
-            startEmulation(resume = false)
+        // Sem controle, os controles na tela voltam (e o menu ☰ fica ao alcance).
+        lifecycleScope.launch {
+            app.controllers.controllers.collect { if (it.isEmpty()) gamepadActive = false }
+        }
+
+        val requestedSlot = intent.getIntExtra(EXTRA_LOAD_SLOT, -1)
+        when {
+            requestedSlot >= 0 -> startEmulation(loadSlot = requestedSlot)
+            settings.autoSaveStateOnExit && serial.isNotEmpty() && app.saveStates.hasAutoState(serial, core) -> askResume = true
+            else -> startEmulation(loadSlot = null)
         }
     }
 
     // ------------------------------------------------------------------ ciclo de vida
 
-    private fun startEmulation(resume: Boolean) {
+    /** [loadSlot]: save state carregado logo depois do boot (o automático para "continuar"). */
+    private fun startEmulation(loadSlot: Int?) {
         val bios = app.bios.currentPath ?: run { fatalError = "Nenhum BIOS configurado."; return }
         val fd = runCatching { contentResolver.openFileDescriptor(Uri.parse(gameUri), "r")?.detachFd() }.getOrNull()
             ?: run { fatalError = "Não foi possível abrir o arquivo do jogo (a pasta ainda está acessível?)."; return }
@@ -136,11 +154,12 @@ class EmulationActivity : ComponentActivity(), SurfaceHolder.Callback {
             app.prefs.markPlayed(gameUri)
             // Configurações mudadas no menu durante o boot.
             if (settings != startSettings) core.applySettings(settings)
-            if (resume) {
+            if (loadSlot != null) {
                 val e = withContext(Dispatchers.IO) {
-                    core.loadState(app.saveStates.slotFile(serial, SaveStateManager.AUTO_SLOT, core).path)
+                    core.loadState(app.saveStates.slotFile(serial, loadSlot, core).path)
                 }
-                notice = e?.let { "Não foi possível continuar: $it" } ?: "Continuando de onde parou"
+                notice = e?.let { "Não foi possível carregar o estado: $it" }
+                    ?: if (loadSlot == SaveStateManager.AUTO_SLOT) "Continuando de onde parou" else "Estado do slot $loadSlot carregado"
             }
         }
     }
@@ -193,6 +212,7 @@ class EmulationActivity : ComponentActivity(), SurfaceHolder.Callback {
 
     override fun onResume() {
         super.onResume()
+        combo = ComboDetector(app.prefs.menuCombo.keys)
         touchCustom = TouchCustom.fromJson(app.prefs.touchLayout) // pode ter mudado no editor
         if (started && !menuOpen) core.setPaused(false)
     }
@@ -234,6 +254,8 @@ class EmulationActivity : ComponentActivity(), SurfaceHolder.Callback {
 
     private fun openMenu() {
         if (!started) return
+        combo.reset()
+        selectHeld = false
         menuOpen = true
         core.setPaused(true)
         pad.reset()
@@ -241,6 +263,7 @@ class EmulationActivity : ComponentActivity(), SurfaceHolder.Callback {
     }
 
     private fun closeMenu() {
+        router.reset()
         menuOpen = false
         if (started) core.setPaused(false)
     }
@@ -283,21 +306,55 @@ class EmulationActivity : ComponentActivity(), SurfaceHolder.Callback {
 
     // ------------------------------------------------------------------ controle físico
 
+    private val router by lazy { UiInputRouter(this, UiActionDispatcher()) { super.dispatchKeyEvent(it) } }
+    private var combo = ComboDetector(emptySet())
+    private var selectHeld = false
+    private val comboHandler = android.os.Handler(android.os.Looper.getMainLooper())
+    private val comboCheck = Runnable {
+        if (!menuOpen && started && combo.heldLongEnough(SystemClock.uptimeMillis())) openMenu()
+    }
+
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         if (GamepadMapper.isGamepad(event)) {
             if (event.keyCode == KeyEvent.KEYCODE_BUTTON_MODE) {
                 if (event.action == KeyEvent.ACTION_UP) { if (menuOpen) closeMenu() else openMenu() }
                 return true
             }
-            if (!menuOpen && started) {
+            if (menuOpen) {
+                // Menu aberto: o controle navega na interface (modo toque ou console).
+                router.onKey(event)?.let { return it }
+            } else if (started) {
                 gamepadActive = true
+                trackCombos(event)
                 if (pad.onKey(event)) return true
             }
         }
         return super.dispatchKeyEvent(event)
     }
 
+    /**
+     * Combinação segurada que abre o menu e, se ligados, Select + R1/L1 (salvar/carregar o slot 1).
+     * Os botões continuam chegando ao jogo: só a combinação completa dispara a ação.
+     */
+    private fun trackCombos(event: KeyEvent) {
+        if (event.repeatCount != 0) return
+        val down = event.action == KeyEvent.ACTION_DOWN
+        if (event.action != KeyEvent.ACTION_DOWN && event.action != KeyEvent.ACTION_UP) return
+        if (event.keyCode == KeyEvent.KEYCODE_BUTTON_SELECT) selectHeld = down
+        if (combo.onKey(event.keyCode, down, SystemClock.uptimeMillis())) {
+            comboHandler.removeCallbacks(comboCheck)
+            comboHandler.postDelayed(comboCheck, 520)
+        }
+        if (down && selectHeld && app.prefs.quickSaveCombos && serial.isNotEmpty()) {
+            when (event.keyCode) {
+                KeyEvent.KEYCODE_BUTTON_R1 -> saveSlot(1)
+                KeyEvent.KEYCODE_BUTTON_L1 -> loadSlot(1)
+            }
+        }
+    }
+
     override fun dispatchGenericMotionEvent(event: MotionEvent): Boolean {
+        if (menuOpen && router.onMotion(event)) return true
         if (!menuOpen && started && GamepadMapper.isGamepad(event) && pad.onMotion(event)) {
             gamepadActive = true
             return true
@@ -340,7 +397,7 @@ class EmulationActivity : ComponentActivity(), SurfaceHolder.Callback {
                     onClick = { gamepadActive = false; openMenu() },
                     modifier = Modifier.align(Alignment.TopCenter).padding(top = 6.dp).size(40.dp)
                         .background(Color.Black.copy(alpha = 0.35f), CircleShape),
-                ) { Icon(Icons.Filled.Menu, "Menu", tint = Color.White.copy(alpha = 0.8f)) }
+                ) { Icon(Icons.Filled.Menu, "Menu", tint = Color.White) }
             }
 
             if (settings.showPerformanceOverlay && started && !menuOpen) PerformanceOverlay(Modifier.align(Alignment.TopStart))
@@ -373,25 +430,29 @@ class EmulationActivity : ComponentActivity(), SurfaceHolder.Callback {
                     onResume = ::closeMenu,
                     onExit = ::exitGame,
                 )
+                // Troca automática de modo: no jogo, só com o menu aberto (nunca interrompe a partida).
+                ModePrompts()
             }
         }
 
         if (askResume) {
-            AlertDialog(
-                onDismissRequest = {},
-                title = { Text(gameTitle) },
-                text = { Text("Continuar exatamente de onde você parou, ou iniciar o jogo do começo (carregando pelo memory card)?") },
-                confirmButton = { TextButton(onClick = { askResume = false; startEmulation(resume = true) }) { Text("Continuar") } },
-                dismissButton = { TextButton(onClick = { askResume = false; startEmulation(resume = false) }) { Text("Iniciar do começo") } },
+            EmberDialog(
+                title = gameTitle,
+                text = "Continuar exatamente de onde você parou, ou iniciar o jogo do começo (carregando pelo memory card)?",
+                confirm = DialogButton("Continuar") { askResume = false; startEmulation(loadSlot = SaveStateManager.AUTO_SLOT) },
+                dismiss = DialogButton("Iniciar do começo") { askResume = false; startEmulation(loadSlot = null) },
+                onDismissRequest = { finish() },
+                focusConfirm = true,
             )
         }
 
         fatalError?.let { err ->
-            AlertDialog(
-                onDismissRequest = {},
-                title = { Text("Não foi possível iniciar") },
-                text = { Text(err) },
-                confirmButton = { TextButton(onClick = { finish() }) { Text("Voltar") } },
+            EmberDialog(
+                title = "Não foi possível iniciar",
+                text = err,
+                confirm = DialogButton("Voltar") { finish() },
+                dismiss = null,
+                onDismissRequest = { finish() },
             )
         }
     }
@@ -418,5 +479,7 @@ class EmulationActivity : ComponentActivity(), SurfaceHolder.Callback {
         const val EXTRA_SERIAL = "serial"
         /** EmuBackend.PCSX2 (padrão) ou EmuBackend.DEMO. */
         const val EXTRA_CORE = "core"
+        /** Save state (slot) carregado logo depois do boot; -1 = nenhum. */
+        const val EXTRA_LOAD_SLOT = "load_slot"
     }
 }

@@ -13,13 +13,10 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -42,6 +39,9 @@ import java.text.DateFormat
 import java.util.Date
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import app.embersx.ui.components.EmberButton
+import app.embersx.ui.components.EmberOutlinedButton
+import app.embersx.ui.components.EmberTextButton
 
 /** Documentos legais em assets/legal (Markdown simples; {APP} e {CONTATO} vêm do gradle.properties). */
 enum class LegalDoc(val title: String, val asset: String) {
@@ -138,8 +138,8 @@ fun ConsentScreen(onDone: () -> Unit) {
                     style = MaterialTheme.typography.bodyLarge,
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(onClick = { reading = LegalDoc.TERMS }) { Text("Termos de Uso") }
-                    OutlinedButton(onClick = { reading = LegalDoc.PRIVACY }) { Text("Privacidade") }
+                    EmberOutlinedButton(onClick = { reading = LegalDoc.TERMS }) { Text("Termos de Uso") }
+                    EmberOutlinedButton(onClick = { reading = LegalDoc.PRIVACY }) { Text("Privacidade") }
                 }
                 Row(
                     Modifier.fillMaxWidth().clickable { accepted = !accepted },
@@ -158,7 +158,7 @@ fun ConsentScreen(onDone: () -> Unit) {
                         ) { share = it }
                     }
                 }
-                Button(
+                EmberButton(
                     onClick = {
                         // Compartilhamento desligado: explica uma vez por que ele importa. Recusar segue normal.
                         if (BuildConfig.TELEMETRY_ENABLED && !share) askShare = true else finish(share)
@@ -181,8 +181,8 @@ fun ConsentScreen(onDone: () -> Unit) {
                         "São anônimos: aparelho, desempenho e erros. Nada de arquivos, contas ou localização.",
                 )
             },
-            confirmButton = { TextButton(onClick = { askShare = false; finish(true) }) { Text("Compartilhar") } },
-            dismissButton = { TextButton(onClick = { askShare = false; finish(false) }) { Text("Agora não") } },
+            confirmButton = { EmberTextButton(onClick = { askShare = false; finish(true) }) { Text("Compartilhar") } },
+            dismissButton = { EmberTextButton(onClick = { askShare = false; finish(false) }) { Text("Agora não") } },
         )
     }
 }
@@ -336,8 +336,8 @@ private fun AcceptedAt(millis: Long) {
 private fun LegalDocsGroup(onOpenDoc: (LegalDoc) -> Unit) {
     SettingsGroup("Documentos") {
         Column(Modifier.padding(vertical = 8.dp)) {
-            TextButton(onClick = { onOpenDoc(LegalDoc.TERMS) }) { Text("Termos de Uso") }
-            TextButton(onClick = { onOpenDoc(LegalDoc.PRIVACY) }) { Text("Política de Privacidade") }
+            EmberTextButton(onClick = { onOpenDoc(LegalDoc.TERMS) }) { Text("Termos de Uso") }
+            EmberTextButton(onClick = { onOpenDoc(LegalDoc.PRIVACY) }) { Text("Política de Privacidade") }
         }
     }
 }

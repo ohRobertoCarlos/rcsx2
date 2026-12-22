@@ -138,4 +138,43 @@ class AppPrefs(context: Context) {
     var memcardSlot2: String
         get() = sp.getString("mc_slot2", "Mcd002.ps2")!!
         set(v) = sp.edit().putString("mc_slot2", v).apply()
+
+    // ---------------------------------------------------------------- interface (modo console)
+
+    /** Modo da interface: automático (pergunta ao conectar um controle), sempre toque ou sempre console. */
+    var uiModePref: app.embersx.input.UiModePref
+        get() = enumPref("ui_mode", app.embersx.input.UiModePref.AUTO)
+        set(v) = sp.edit().putString("ui_mode", v.name).apply()
+
+    /** Perguntar se quer o modo console quando um controle conecta (modo automático). */
+    var askConsoleOnConnect: Boolean
+        get() = sp.getBoolean("ui_ask_on_connect", true)
+        set(v) = sp.edit().putBoolean("ui_ask_on_connect", v).apply()
+
+    /** Controles (InputDevice.descriptor) para os quais o usuário pediu para não perguntar de novo. */
+    var ignoredControllers: Set<String>
+        get() = sp.getStringSet("ui_ignored_controllers", emptySet())!!.toSet()
+        set(v) = sp.edit().putStringSet("ui_ignored_controllers", v).apply()
+
+    var buttonLabelStyle: app.embersx.input.ButtonLabelStyle
+        get() = enumPref("ui_button_labels", app.embersx.input.ButtonLabelStyle.AUTO)
+        set(v) = sp.edit().putString("ui_button_labels", v.name).apply()
+
+    /** Inverte confirmar (sul) e voltar (leste) nos menus. */
+    var swapConfirmBack: Boolean
+        get() = sp.getBoolean("ui_swap_confirm", false)
+        set(v) = sp.edit().putBoolean("ui_swap_confirm", v).apply()
+
+    /** Combinação segurada que abre o menu de pausa (além do botão Home). */
+    var menuCombo: app.embersx.input.MenuCombo
+        get() = enumPref("ui_menu_combo", app.embersx.input.MenuCombo.SELECT_START)
+        set(v) = sp.edit().putString("ui_menu_combo", v.name).apply()
+
+    /** Select + R1 salva e Select + L1 carrega o slot 1, sem abrir o menu. */
+    var quickSaveCombos: Boolean
+        get() = sp.getBoolean("ui_quick_save", false)
+        set(v) = sp.edit().putBoolean("ui_quick_save", v).apply()
+
+    private inline fun <reified E : Enum<E>> enumPref(key: String, default: E): E =
+        sp.getString(key, null)?.let { runCatching { enumValueOf<E>(it) }.getOrNull() } ?: default
 }

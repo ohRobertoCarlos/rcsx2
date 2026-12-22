@@ -28,7 +28,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -44,6 +43,7 @@ import androidx.compose.ui.unit.dp
 import app.embersx.EmberApp
 import app.embersx.data.MemoryCardInfo
 import kotlinx.coroutines.launch
+import app.embersx.ui.components.EmberTextButton
 
 private sealed interface CardDialog {
     data object Create : CardDialog
@@ -86,7 +86,7 @@ fun MemoryCardScreen(onBack: () -> Unit) {
             TopAppBar(
                 title = { Text("Memory cards") },
                 navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Voltar") } },
-                actions = { TextButton(onClick = { importer.launch(arrayOf("*/*")) }) { Text("Importar") } },
+                actions = { EmberTextButton(onClick = { importer.launch(arrayOf("*/*")) }) { Text("Importar") } },
             )
         },
         floatingActionButton = {
@@ -136,12 +136,12 @@ fun MemoryCardScreen(onBack: () -> Unit) {
                 title = { Text("Novo memory card (8 MB)") },
                 text = { OutlinedTextField(value = name, onValueChange = { name = it }, singleLine = true, label = { Text("Nome") }) },
                 confirmButton = {
-                    TextButton(onClick = {
+                    EmberTextButton(onClick = {
                         dialog = null
                         scope.launch { message = mc.create(name) ?: "Cartão criado."; refresh() }
                     }) { Text("Criar") }
                 },
-                dismissButton = { TextButton(onClick = { dialog = null }) { Text("Cancelar") } },
+                dismissButton = { EmberTextButton(onClick = { dialog = null }) { Text("Cancelar") } },
             )
         }
         is CardDialog.Wipe -> ConfirmDialog(
@@ -166,8 +166,8 @@ private fun ConfirmDialog(title: String, text: String, onConfirm: () -> Unit, on
         onDismissRequest = onDismiss,
         title = { Text(title) },
         text = { Text(text) },
-        confirmButton = { TextButton(onClick = onConfirm) { Text("Confirmar", color = MaterialTheme.colorScheme.error) } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancelar") } },
+        confirmButton = { EmberTextButton(onClick = onConfirm) { Text("Confirmar", color = MaterialTheme.colorScheme.error) } },
+        dismissButton = { EmberTextButton(onClick = onDismiss) { Text("Cancelar") } },
     )
 }
 

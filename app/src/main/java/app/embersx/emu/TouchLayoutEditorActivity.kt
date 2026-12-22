@@ -13,20 +13,16 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
@@ -34,6 +30,9 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import app.embersx.EmberApp
 import app.embersx.ui.theme.EmberTheme
+import app.embersx.ui.components.EmberButton
+import app.embersx.ui.components.EmberOutlinedButton
+import app.embersx.ui.components.EmberTextButton
 
 /**
  * Editor dos controles na tela: arraste cada elemento para posicioná-lo e ajuste o tamanho do
@@ -56,9 +55,7 @@ class TouchLayoutEditorActivity : ComponentActivity() {
                 var custom by remember { mutableStateOf(TouchCustom.fromJson(app.prefs.touchLayout)) }
                 var selected by remember { mutableStateOf<TouchElement?>(null) }
                 Box(
-                    Modifier.fillMaxSize().background(
-                        Brush.verticalGradient(listOf(Color(0xFF1B2B4A), Color(0xFF0A1222))),
-                    ),
+                    Modifier.fillMaxSize().background(Color(0xFF121218)),
                 ) {
                     TouchControls(
                         opacity = maxOf(settings.touchOpacity, 0.6f),
@@ -95,14 +92,14 @@ class TouchLayoutEditorActivity : ComponentActivity() {
                                     onValueChange = { custom = custom.with(sel, c.copy(scale = it)) },
                                 )
                                 Row {
-                                    TextButton(onClick = { custom = custom.with(sel, ElementCustom()) }) { Text("Restaurar este") }
-                                    TextButton(onClick = { selected = null }) { Text("Pronto") }
+                                    EmberTextButton(onClick = { custom = custom.with(sel, ElementCustom()) }) { Text("Restaurar este") }
+                                    EmberTextButton(onClick = { selected = null }) { Text("Pronto") }
                                 }
                             }
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                OutlinedButton(onClick = { custom = TouchCustom(); selected = null }) { Text("Restaurar tudo") }
-                                OutlinedButton(onClick = { finish() }) { Text("Cancelar") }
-                                Button(onClick = {
+                                EmberOutlinedButton(onClick = { custom = TouchCustom(); selected = null }) { Text("Restaurar tudo") }
+                                EmberOutlinedButton(onClick = { finish() }) { Text("Cancelar") }
+                                EmberButton(onClick = {
                                     app.prefs.touchLayout = if (custom.elements.isEmpty()) null else custom.toJson()
                                     finish()
                                 }) { Text("Salvar") }

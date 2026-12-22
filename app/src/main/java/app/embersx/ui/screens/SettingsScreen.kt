@@ -1,6 +1,29 @@
 package app.embersx.ui.screens
 
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.clickable
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.platform.LocalFocusManager
+import app.embersx.input.ButtonLabelStyle
+import app.embersx.input.MenuCombo
+import app.embersx.input.UiAction
+import app.embersx.input.UiMode
+import app.embersx.input.UiModePref
+import app.embersx.ui.components.HintBar
+import app.embersx.ui.components.focusSoon
+import app.embersx.ui.theme.EmberTokens
+import app.embersx.ui.theme.LocalUiMode
+import kotlinx.coroutines.delay
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -35,11 +58,9 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -73,6 +94,8 @@ import app.embersx.ui.components.SwitchRow
 import app.embersx.ui.components.VideoSettings
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import app.embersx.ui.components.EmberOutlinedButton
+import app.embersx.ui.components.EmberTextButton
 
 /** Categorias das configurações, na ordem da tela inicial. */
 enum class SettingsCategory(val title: String, val subtitle: String, val icon: ImageVector) {
@@ -98,14 +121,28 @@ enum class SettingsCategory(val title: String, val subtitle: String, val icon: I
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SubScreen(title: String, onBack: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
-    Scaffold(topBar = {
-        TopAppBar(
-            title = { Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-            navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Voltar") } },
-        )
-    }) { pad ->
+    val console = LocalUiMode.current == UiMode.CONSOLE
+    // No console a tela abre com o primeiro item já focado (o pedido no grupo entra no primeiro filho).
+    val first = remember { FocusRequester() }
+    LaunchedEffect(console) { if (console) first.focusSoon() }
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Voltar") } },
+            )
+        },
+        bottomBar = { if (console) HintBar(listOf(UiAction.CONFIRM to "Selecionar", UiAction.BACK to "Voltar")) },
+    ) { pad ->
         Box(Modifier.fillMaxSize().padding(pad).verticalScroll(rememberScrollState()), contentAlignment = Alignment.TopCenter) {
-            Column(Modifier.widthIn(max = 720.dp).fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 32.dp), content = content)
+            Column(
+                Modifier.widthIn(max = 720.dp).fillMaxWidth().focusRequester(first)
+                    // A seleção não sai do conteúdo (subir do primeiro item levava ao botão Voltar da barra, sem moldura).
+                    .focusProperties { if (console) onExit = { cancelFocusChange() } }
+                    .focusGroup()
+                    .padding(horizontal = 16.dp).padding(bottom = 32.dp),
+                content = content,
+            )
         }
     }
 }
@@ -130,10 +167,10 @@ fun SettingsHomeScreen(onBack: () -> Unit, onOpen: (SettingsCategory) -> Unit) {
 @Composable
 private fun NavRow(icon: ImageVector, title: String, subtitle: String?, onClick: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 12.dp),
+        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 8.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Surface(shape = CircleShape, color = MaterialTheme.colorScheme.primaryContainer, modifier = Modifier.size(40.dp)) {
+        Surface(shape = RoundedCornerShape(EmberTokens.cornerSmall), color = MaterialTheme.colorScheme.primaryContainer, modifier = Modifier.size(40.dp)) {
             Box(contentAlignment = Alignment.Center) {
                 Icon(icon, null, tint = MaterialTheme.colorScheme.onPrimaryContainer, modifier = Modifier.size(22.dp))
             }
@@ -143,7 +180,7 @@ private fun NavRow(icon: ImageVector, title: String, subtitle: String?, onClick:
             Text(title, style = MaterialTheme.typography.bodyLarge)
             if (subtitle != null) HelpText(subtitle)
         }
-        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.onSurface)
     }
 }
 
@@ -156,11 +193,25 @@ fun SettingsCategoryScreen(
     onOpenControllerMapping: () -> Unit,
     onOpenDoc: (LegalDoc) -> Unit,
 ) {
+    SubScreen(category.title, onBack) {
+        CategoryContent(category, onChangeBios, onOpenMemoryCards, onOpenControllerMapping, onOpenDoc)
+    }
+}
+
+/** Opções de uma categoria (tela própria no celular em pé; coluna da direita nas duas colunas). */
+@Composable
+fun ColumnScope.CategoryContent(
+    category: SettingsCategory,
+    onChangeBios: () -> Unit,
+    onOpenMemoryCards: () -> Unit,
+    onOpenControllerMapping: () -> Unit,
+    onOpenDoc: (LegalDoc) -> Unit,
+) {
     val app = EmberApp.instance
     val context = LocalContext.current
     val settings by app.settings.global.collectAsState()
     val update: (app.embersx.data.EmuSettings) -> Unit = { next -> app.settings.updateGlobal { next } }
-    SubScreen(category.title, onBack) {
+    run {
         when (category) {
             SettingsCategory.VIDEO -> VideoSettings(settings, onChange = update)
             SettingsCategory.AUDIO -> AudioSettings(settings, update)
@@ -168,15 +219,16 @@ fun SettingsCategoryScreen(
                 ControlsSettings(settings, update)
                 SettingsGroup("Personalizar") {
                     Column(Modifier.padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        OutlinedButton(onClick = {
+                        EmberOutlinedButton(onClick = {
                             context.startActivity(android.content.Intent(context, TouchLayoutEditorActivity::class.java))
                         }) { Text("Editar posição dos botões na tela") }
-                        OutlinedButton(onClick = onOpenControllerMapping) { Text("Remapear botões do controle físico") }
+                        EmberOutlinedButton(onClick = onOpenControllerMapping) { Text("Remapear botões do controle físico") }
                     }
                 }
                 HelpText(
                     "Controles físicos (Bluetooth ou USB) funcionam automaticamente. Para abrir o menu durante o jogo, " +
-                        "use o botão central do controle (Home/Guide) ou o botão ☰ na tela.",
+                        "use o botão central do controle (Home/Guide), a combinação escolhida em Sistema → Interface " +
+                        "ou o botão ☰ na tela.",
                     Modifier.padding(top = 12.dp, start = 4.dp),
                 )
             }
@@ -187,7 +239,7 @@ fun SettingsCategoryScreen(
                         "Os saves feitos dentro dos jogos ficam nos memory cards virtuais, como no PS2.",
                         Modifier.padding(top = 8.dp),
                     )
-                    OutlinedButton(onClick = onOpenMemoryCards, modifier = Modifier.padding(vertical = 8.dp)) {
+                    EmberOutlinedButton(onClick = onOpenMemoryCards, modifier = Modifier.padding(vertical = 8.dp)) {
                         Text("Gerenciar memory cards")
                     }
                 }
@@ -204,9 +256,10 @@ fun SettingsCategoryScreen(
 private fun SystemSettings(onChangeBios: () -> Unit) {
     val app = EmberApp.instance
     var folders by remember { mutableStateOf(app.library.folders) }
+    InterfaceSettings()
     SettingsGroup("BIOS") {
         Text(app.bios.currentDescription ?: "Nenhum BIOS configurado", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(top = 8.dp))
-        OutlinedButton(onClick = onChangeBios, modifier = Modifier.padding(vertical = 8.dp)) { Text("Trocar BIOS") }
+        EmberOutlinedButton(onClick = onChangeBios, modifier = Modifier.padding(vertical = 8.dp)) { Text("Trocar BIOS") }
     }
     SettingsGroup("Pastas de jogos") {
         if (folders.isEmpty()) HelpText("Nenhuma pasta. Adicione pela biblioteca.", Modifier.padding(vertical = 10.dp))
@@ -284,14 +337,14 @@ private fun DiagnosticsSection() {
     }
 
     Column(Modifier.padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        OutlinedButton(
+        EmberOutlinedButton(
             enabled = !running && Ps2Core.available,
             onClick = { context.startActivity(android.content.Intent(context, app.embersx.core.CoreTestActivity::class.java)) },
         ) { Text("Abrir só o BIOS (menu do console)") }
-        OutlinedButton(enabled = !running && Ps2Core.available, onClick = {
+        EmberOutlinedButton(enabled = !running && Ps2Core.available, onClick = {
             runTool { log -> app.embersx.core.CoreSelfTest.run(context.applicationContext, log) }
         }) { Text(if (running) "Testando…" else "Testar o núcleo") }
-        OutlinedButton(enabled = !running && Ps2Core.available, onClick = {
+        EmberOutlinedButton(enabled = !running && Ps2Core.available, onClick = {
             runTool { log -> app.embersx.core.JitBisect.run(context.applicationContext, log) }
         }) { Text("Diagnosticar o recompilador do EE (~2 min)") }
         HelpText("O log detalhado sai em: adb logcat -s PS2Core")
@@ -325,7 +378,7 @@ private fun RecFallbackField() {
         )
         androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             for (preset in listOf("", "fpu", "cop2", "fpu,cop2")) {
-                OutlinedButton(onClick = { text = preset; app.prefs.coreRecFallback = preset }) {
+                EmberOutlinedButton(onClick = { text = preset; app.prefs.coreRecFallback = preset }) {
                     Text(preset.ifEmpty { "nenhum" })
                 }
             }
@@ -404,7 +457,7 @@ fun GameSettingsScreen(game: GameEntry, onBack: () -> Unit) {
             }
         }
         SettingsGroup("Save states") {
-            OutlinedButton(onClick = { confirmDelete = true }, modifier = Modifier.padding(vertical = 8.dp)) {
+            EmberOutlinedButton(onClick = { confirmDelete = true }, modifier = Modifier.padding(vertical = 8.dp)) {
                 Text("Apagar os save states deste jogo")
             }
         }
@@ -416,12 +469,125 @@ fun GameSettingsScreen(game: GameEntry, onBack: () -> Unit) {
             title = { Text("Apagar save states?") },
             text = { Text("Os saves do memory card NÃO são afetados — só os estados rápidos.") },
             confirmButton = {
-                TextButton(onClick = {
+                EmberTextButton(onClick = {
                     (SaveStateManager.AUTO_SLOT..SaveStateManager.MAX_SLOT).forEach { app.saveStates.delete(game.serial, it) }
                     confirmDelete = false
                 }) { Text("Apagar") }
             },
-            dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Cancelar") } },
+            dismissButton = { EmberTextButton(onClick = { confirmDelete = false }) { Text("Cancelar") } },
         )
+    }
+}
+
+/** Sistema → Interface: modo console, rótulos dos botões e atalhos do controle (especificação §7.1). */
+@Composable
+fun InterfaceSettings() {
+    val app = EmberApp.instance
+    val mode by app.uiMode.mode.collectAsState()
+    var pref by remember { mutableStateOf(app.prefs.uiModePref) }
+    var ask by remember { mutableStateOf(app.prefs.askConsoleOnConnect) }
+    val labels by app.uiMode.labels.collectAsState()
+    val swap by app.uiMode.swap.collectAsState()
+    var combo by remember { mutableStateOf(app.prefs.menuCombo) }
+    var quick by remember { mutableStateOf(app.prefs.quickSaveCombos) }
+    SettingsGroup("Interface") {
+        Column(Modifier.padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            ChipGroup(UiModePref.entries, pref, { it.label }, title = "Modo da interface") { pref = it; app.uiMode.setPref(it) }
+            HelpText(
+                "Modo console: tela cheia em paisagem, feita para usar só o controle. Automático: usa o toque e " +
+                    "oferece o modo console quando um controle é conectado. Agora: ${if (mode == UiMode.CONSOLE) "console" else "toque"}.",
+                Modifier.padding(horizontal = 4.dp),
+            )
+        }
+        SwitchRow("Perguntar ao conectar um controle", "Só no modo automático", ask) { ask = it; app.prefs.askConsoleOnConnect = it }
+        Column(Modifier.padding(vertical = 8.dp)) {
+            ChipGroup(ButtonLabelStyle.entries, labels, { it.label }, title = "Rótulos dos botões") { app.uiMode.setLabels(it) }
+            HelpText("Automático: letras do Xbox ou da Nintendo conforme o controle; nos outros, a posição do botão.", Modifier.padding(horizontal = 4.dp))
+        }
+        SwitchRow("Inverter confirmar e voltar", "Confirmar com o botão da direita e voltar com o de baixo", swap) { app.uiMode.setSwap(it) }
+        Column(Modifier.padding(vertical = 8.dp)) {
+            ChipGroup(MenuCombo.entries, combo, { it.label }, title = "Abrir o menu no jogo") { combo = it; app.prefs.menuCombo = it }
+            HelpText("Segure a combinação por meio segundo. O botão Home do controle também abre o menu.", Modifier.padding(horizontal = 4.dp))
+        }
+        SwitchRow("Salvar e carregar rápido", "Select + R1 salva e Select + L1 carrega o slot 1, sem abrir o menu", quick) {
+            quick = it; app.prefs.quickSaveCombos = it
+        }
+    }
+}
+
+/**
+ * Configurações em duas colunas: categorias à esquerda, opções à direita. Usada no modo console e em
+ * telas largas. No console, focar uma categoria já mostra as opções; direita entra nelas e voltar
+ * devolve o foco às categorias.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun SettingsPaneScreen(
+    initial: SettingsCategory,
+    onBack: () -> Unit,
+    onChangeBios: () -> Unit,
+    onOpenMemoryCards: () -> Unit,
+    onOpenControllerMapping: () -> Unit,
+    onOpenDoc: (LegalDoc) -> Unit,
+) {
+    val console = LocalUiMode.current == UiMode.CONSOLE
+    var current by rememberSaveable { mutableStateOf(initial) }
+    val requesters = remember { SettingsCategory.entries.associateWith { FocusRequester() } }
+    var contentHasFocus by remember { mutableStateOf(false) }
+    val focusManager = LocalFocusManager.current
+    LaunchedEffect(console) {
+        if (console) requesters.getValue(current).focusSoon()
+    }
+    BackHandler(enabled = console && contentHasFocus) { runCatching { requesters.getValue(current).requestFocus() } }
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text("Configurações") },
+                navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Voltar") } },
+            )
+        },
+        bottomBar = {
+            if (console) HintBar(
+                if (contentHasFocus) listOf(UiAction.CONFIRM to "Alterar", UiAction.LEFT to "◀ ▶ valor", UiAction.BACK to "Categorias")
+                else listOf(UiAction.CONFIRM to "Entrar", UiAction.BACK to "Voltar"),
+            )
+        },
+    ) { pad ->
+        Row(Modifier.fillMaxSize().padding(pad)) {
+            Column(
+                Modifier.width(300.dp).fillMaxHeight().verticalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                SettingsCategory.entries.forEach { c ->
+                    val sel = c == current
+                    Row(
+                        Modifier.fillMaxWidth()
+                            .background(if (sel) MaterialTheme.colorScheme.secondaryContainer else androidx.compose.ui.graphics.Color.Transparent, RoundedCornerShape(EmberTokens.cornerSmall))
+                            .focusRequester(requesters.getValue(c))
+                            .onFocusChanged { if (it.isFocused && console) current = c }
+                            .clickable {
+                                current = c
+                                if (console) focusManager.moveFocus(androidx.compose.ui.focus.FocusDirection.Right)
+                            }
+                            .heightIn(min = if (console) 64.dp else 56.dp)
+                            .padding(horizontal = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        if (sel) Box(Modifier.width(4.dp).height(24.dp).background(MaterialTheme.colorScheme.primary))
+                        Icon(c.icon, null, tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.padding(start = 10.dp).size(20.dp))
+                        Text(c.title, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(start = 14.dp),
+                            maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+            }
+            Box(Modifier.weight(1f).fillMaxHeight().verticalScroll(rememberScrollState()).onFocusChanged { contentHasFocus = it.hasFocus }) {
+                Column(Modifier.widthIn(max = 760.dp).fillMaxWidth().padding(start = 8.dp, end = 24.dp, bottom = 32.dp)) {
+                    androidx.compose.runtime.key(current) {
+                        CategoryContent(current, onChangeBios, onOpenMemoryCards, onOpenControllerMapping, onOpenDoc)
+                    }
+                }
+            }
+        }
     }
 }

@@ -12,9 +12,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -34,6 +32,8 @@ import app.embersx.emu.GamepadMapper
 import app.embersx.emu.PadButtons
 import app.embersx.ui.components.HelpText
 import app.embersx.ui.components.SettingsGroup
+import app.embersx.ui.components.EmberOutlinedButton
+import app.embersx.ui.components.EmberTextButton
 
 /** Botões do PS2 na ordem da tela de remapeamento. */
 private val PS2_BUTTONS = listOf(
@@ -82,7 +82,7 @@ fun ControllerMappingScreen(onBack: () -> Unit) {
                 }
             }
         }
-        OutlinedButton(onClick = { save(GamepadMapper.DEFAULT) }, modifier = Modifier.padding(top = 12.dp)) {
+        EmberOutlinedButton(onClick = { save(GamepadMapper.DEFAULT) }, modifier = Modifier.padding(top = 12.dp)) {
             Text("Restaurar padrão")
         }
     }
@@ -119,8 +119,8 @@ fun ControllerMappingScreen(onBack: () -> Unit) {
             confirmButton = {},
             dismissButton = {
                 Row {
-                    TextButton(onClick = { save(mapping.filterValues { it != bit }); capturing = null }) { Text("Deixar sem tecla") }
-                    TextButton(onClick = { capturing = null }) { Text("Cancelar") }
+                    EmberTextButton(onClick = { save(mapping.filterValues { it != bit }); capturing = null }) { Text("Deixar sem tecla") }
+                    EmberTextButton(onClick = { capturing = null }) { Text("Cancelar") }
                 }
             },
         )
